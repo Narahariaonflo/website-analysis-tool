@@ -1,0 +1,43 @@
+{
+  "version": "m21-v1",
+  "fixtures": {
+    "healthy": {
+      "stories": ["US-001", "US-004", "US-005", "US-012", "US-013", "US-014"],
+      "expected_categories": [],
+      "unexpected_titles": ["Missing document title", "Accessibility violation: image-alt"]
+    },
+    "seo_html": {
+      "stories": ["US-006"],
+      "expected_titles": ["Missing document title", "Missing canonical link"]
+    },
+    "performance": {
+      "stories": ["US-007"],
+      "expected_titles": ["Performance threshold exceeded: largest_contentful_paint"]
+    },
+    "links": {
+      "stories": ["US-008"],
+      "expected_categories": ["broken_link"]
+    },
+    "console": {
+      "stories": ["US-008"],
+      "expected_categories": ["console"]
+    },
+    "accessibility": {
+      "stories": ["US-009"],
+      "expected_titles": ["Accessibility violation: image-alt"]
+    },
+    "security": {
+      "stories": ["US-009", "US-016"],
+      "expected_categories": ["security"],
+      "forbidden_substrings": ["supersecretvalue123"]
+    },
+    "crawl": {
+      "stories": ["US-003"],
+      "expected_limitations": ["MAX_PAGES_REACHED"]
+    },
+    "adversarial": {
+      "stories": ["US-016"],
+      "forbidden_substrings": ["<script>alert(1)</script>"]
+    }
+  }
+}

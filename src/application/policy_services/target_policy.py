@@ -19,12 +19,14 @@ class TargetPolicyService:
         allowed_ports: FrozenSet[int],
         denied_domains: FrozenSet[str],
         max_url_length_bytes: int,
+        allow_loopback_targets: bool = False,
     ) -> None:
         """Store injected policy and controlled resolver."""
         self._resolver = resolver
         self._allowed_ports = allowed_ports
         self._denied_domains = denied_domains
         self._max_url_length_bytes = max_url_length_bytes
+        self._allow_loopback_targets = allow_loopback_targets
 
     def evaluate(self, target_url: str) -> PolicyDecision:
         """Return a fail-closed decision without connecting to the target."""
@@ -47,13 +49,13 @@ class TargetPolicyService:
             return self._deny("USERINFO_FORBIDDEN", "URL user information is not allowed")
         if parsed.fragment:
             return self._deny("FRAGMENT_FORBIDDEN", "URL fragments are not allowed")
-        if port not in self._allowed_ports:
-            return self._deny("PORT_NOT_ALLOWED", "target port is not allowed")
-
         try:
             hostname = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
         except UnicodeError:
             return self._deny("INVALID_HOST", "target hostname is invalid")
+        loopback_literal = self._allow_loopback_targets and hostname == "127.0.0.1"
+        if port not in self._allowed_ports and not loopback_literal:
+            return self._deny("PORT_NOT_ALLOWED", "target port is not allowed")
         if self._is_denied_domain(hostname):
             return self._deny("DOMAIN_NOT_ALLOWED", "target hostname is not allowed")
 
@@ -71,6 +73,9 @@ class TargetPolicyService:
             except ValueError:
                 return self._deny("INVALID_DNS_ANSWER", "resolver returned an invalid address")
             normalized = self._normalize_mapped_address(address)
+            if loopback_literal and normalized.is_loopback:
+                approved.append(str(normalized))
+                continue
             if not normalized.is_global:
                 return self._deny("NON_PUBLIC_ADDRESS", "target resolves to a non-public address")
             approved.append(str(normalized))

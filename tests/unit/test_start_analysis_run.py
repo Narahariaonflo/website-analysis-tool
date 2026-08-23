@@ -6,6 +6,7 @@ from typing import Mapping, Optional
 
 import pytest
 
+from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
 from application.dto.analysis import StartAnalysisRequest
 from application.use_cases.start_analysis_run import StartAnalysisRun
 from application.use_cases.validate_analysis_run import ValidateAnalysisRun
@@ -34,6 +35,10 @@ class FakeRepository:
         ):
             return self.run
         return None
+
+    def count_unfinished(self) -> int:
+        """Test doubles report an empty global queue."""
+        return 0
 
 
 class AllowAllPolicy:
@@ -142,6 +147,7 @@ def test_start_analysis_run_accepts_without_network_work() -> None:
     use_case = StartAnalysisRun(
         repository=repository,
         logger=logger,
+        max_queued_runs_global=100,
     )
 
     run = use_case.execute(
@@ -164,7 +170,11 @@ def test_validate_analysis_run_advances_to_planning() -> None:
     """An accepted, allowed run should reserve budget and reach planning."""
     logger = RecordingLogger()
     repository = FakeRepository()
-    run = StartAnalysisRun(repository=repository, logger=logger).execute(
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
         StartAnalysisRequest(
             tenant_id="tenant-a",
             target_url="https://example.com",
@@ -178,6 +188,7 @@ def test_validate_analysis_run_advances_to_planning() -> None:
         target_policy=AllowAllPolicy(),
         cost_governor=LenientGovernor(),
         logger=logger,
+        metrics=InMemoryMetricsAdapter("test"),
     ).execute("tenant-a", run.run_id)
 
     assert repository.run is not None
@@ -201,7 +212,11 @@ def test_validate_analysis_run_persists_safe_failure(
     """Policy and budget denials should terminate the run safely."""
     logger = RecordingLogger()
     repository = FakeRepository()
-    run = StartAnalysisRun(repository=repository, logger=logger).execute(
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
         StartAnalysisRequest("tenant-a", "https://example.com", 3, 1),
     )
 
@@ -210,6 +225,7 @@ def test_validate_analysis_run_persists_safe_failure(
         target_policy=policy,
         cost_governor=governor,
         logger=logger,
+        metrics=InMemoryMetricsAdapter("test"),
     ).execute("tenant-a", run.run_id)
 
     assert repository.run is not None
@@ -221,7 +237,11 @@ def test_validate_analysis_run_rejects_cross_tenant_lookup() -> None:
     """A run must not be visible outside its tenant boundary."""
     repository = FakeRepository()
     logger = RecordingLogger()
-    run = StartAnalysisRun(repository=repository, logger=logger).execute(
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
         StartAnalysisRequest("tenant-a", "https://example.com", 3, 1),
     )
 
@@ -231,4 +251,23 @@ def test_validate_analysis_run_rejects_cross_tenant_lookup() -> None:
             target_policy=AllowAllPolicy(),
             cost_governor=LenientGovernor(),
             logger=logger,
+            metrics=InMemoryMetricsAdapter("test"),
         ).execute("tenant-b", run.run_id)
+
+
+def test_start_analysis_run_rejects_full_global_queue() -> None:
+    """Admission fails closed when the durable queue is saturated."""
+
+    class FullQueue(FakeRepository):
+        def count_unfinished(self) -> int:
+            return 100
+
+    with pytest.raises(ValidationError, match="global queue is full"):
+        StartAnalysisRun(
+            repository=FullQueue(),
+            logger=RecordingLogger(),
+            max_queued_runs_global=100,
+        ).execute(
+            StartAnalysisRequest("tenant-a", "https://example.com", 3, 1),
+        )
+

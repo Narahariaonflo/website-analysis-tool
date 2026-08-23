@@ -11,6 +11,7 @@ import pytest
 from bootstrap.container import Container
 from config.settings import Settings
 from domain.exceptions.errors import ValidationError
+from tests.support.recording_logger import RecordingLogger
 
 
 def _write_config(path: Path) -> None:
@@ -26,7 +27,7 @@ def _write_config(path: Path) -> None:
                 "database_filename": "test.sqlite3",
                 "artifact_directory": "artifacts",
                 "max_pages": 10,
-                "max_pages_ceiling": 50,
+                "page_analysis_batch_size": 20,
                 "max_depth": 2,
                 "max_depth_ceiling": 4,
                 "run_timeout_seconds": 900,
@@ -37,6 +38,7 @@ def _write_config(path: Path) -> None:
                 "max_url_length_bytes": 2048,
                 "max_discovered_urls": 200,
                 "max_agent_tasks_in_flight_per_run": 8,
+                "max_discovery_fetches_in_flight": 8,
                 "page_navigation_timeout_seconds": 30,
                 "http_probe_timeout_seconds": 10,
                 "max_dom_chars": 200000,
@@ -45,11 +47,13 @@ def _write_config(path: Path) -> None:
                 "denied_target_domains": [],
                 "denied_path_prefixes": ["/admin"],
                 "tracking_query_parameters": ["utm_source"],
+                "non_document_url_extensions": ["css", "js", "woff2"],
+                "non_document_query_parameters": ["ical"],
                 "secret_mask_patterns": ["(?i)(api[_-]?key\\s*[=:]\\s*)(\\S+)"],
                 "psi_enabled": False,
                 "performance_thresholds": {"largest_contentful_paint": 2500},
                 "latency_thresholds_ms": {"ttfb": 800},
-                "resource_limits": {"pages": 50, "browser_minutes": 20},
+                "resource_limits": {"pages": 20, "browser_minutes": 20, "screenshots": 20},
                 "log_level": "INFO",
             },
         ),
@@ -96,7 +100,7 @@ def test_docker_persistence_selects_postgres_and_s3(
     captured: dict[str, Any] = {}
 
     class FakePostgres:
-        def __init__(self, database_url: str) -> None:
+        def __init__(self, database_url: str, logger: Any = None) -> None:
             captured["database_url"] = database_url
 
     class FakeS3:
@@ -112,7 +116,10 @@ def test_docker_persistence_selects_postgres_and_s3(
         FakeS3,
     )
 
-    repository, artifact_store = Container._build_persistence(settings)
+    repository, artifact_store = Container._build_persistence(
+        settings,
+        RecordingLogger(),
+    )
 
     assert isinstance(repository, FakePostgres)
     assert isinstance(artifact_store, FakeS3)

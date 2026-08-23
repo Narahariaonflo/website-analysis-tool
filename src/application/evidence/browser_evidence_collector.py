@@ -46,6 +46,7 @@ class BrowserEvidenceCollector:
     ) -> BrowserEvidenceResult:
         """Collect one page of evidence under screenshot budget controls."""
         screenshot_reservation: Optional[str] = None
+        budget_limitations: tuple[str, ...] = ()
         if capture_screenshot:
             screenshot_reservation = f"screenshot:{uuid4()}"
             decision = self._cost_governor.reserve(
@@ -56,6 +57,7 @@ class BrowserEvidenceCollector:
             if not decision.allowed:
                 capture_screenshot = False
                 screenshot_reservation = None
+                budget_limitations = ("SCREENSHOT_BUDGET_EXHAUSTED",)
                 self._logger.warning(
                     "browser_evidence.screenshot_budget_exhausted",
                     {"tenant_id": tenant_id, "scan_run_id": run_id},
@@ -80,7 +82,27 @@ class BrowserEvidenceCollector:
                     "browser_evidence.screenshot_gap",
                     {"tenant_id": tenant_id, "scan_run_id": run_id},
                 )
-        return persisted
+        merged_limitations = tuple(
+            sorted(set(persisted.limitations) | set(budget_limitations)),
+        )
+        if merged_limitations == persisted.limitations:
+            return persisted
+        return BrowserEvidenceResult(
+            page_url=persisted.page_url,
+            dom_summary=persisted.dom_summary,
+            console_events=persisted.console_events,
+            network_events=persisted.network_events,
+            discovered_links=persisted.discovered_links,
+            screenshot_ref=persisted.screenshot_ref,
+            dom_artifact_ref=persisted.dom_artifact_ref,
+            console_artifact_ref=persisted.console_artifact_ref,
+            truncated=persisted.truncated,
+            limitations=merged_limitations,
+        )
+
+    async def close_run(self, run_id: str) -> None:
+        """Release any browser session owned by the run."""
+        await self._browser.close_run(run_id)
 
     async def _capture_with_retries(
         self,
@@ -114,6 +136,7 @@ class BrowserEvidenceCollector:
             discovered_links=result.discovered_links,
             screenshot_ref=result.screenshot_ref,
             truncated=result.truncated,
+            limitations=result.limitations,
         )
 
     def _persist(
@@ -142,4 +165,5 @@ class BrowserEvidenceCollector:
             dom_artifact_ref=dom_ref,
             console_artifact_ref=console_ref,
             truncated=result.truncated,
+            limitations=result.limitations,
         )

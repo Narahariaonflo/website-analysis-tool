@@ -22,7 +22,7 @@ def write_config(path: Path) -> None:
                 "database_filename": "test.sqlite3",
                 "artifact_directory": "artifacts",
                 "max_pages": 10,
-                "max_pages_ceiling": 50,
+                "page_analysis_batch_size": 20,
                 "max_depth": 2,
                 "max_depth_ceiling": 4,
                 "run_timeout_seconds": 900,
@@ -33,6 +33,7 @@ def write_config(path: Path) -> None:
                 "max_url_length_bytes": 2048,
                 "max_discovered_urls": 200,
                 "max_agent_tasks_in_flight_per_run": 8,
+                "max_discovery_fetches_in_flight": 8,
                 "page_navigation_timeout_seconds": 30,
                 "http_probe_timeout_seconds": 10,
                 "max_dom_chars": 200000,
@@ -41,11 +42,13 @@ def write_config(path: Path) -> None:
                 "denied_target_domains": [],
                 "denied_path_prefixes": ["/admin", "/logout"],
                 "tracking_query_parameters": ["utm_source"],
+                "non_document_url_extensions": ["css", "js", "woff2"],
+                "non_document_query_parameters": ["ical"],
                 "secret_mask_patterns": ["(?i)(api[_-]?key\\s*[=:]\\s*)(\\S+)"],
                 "psi_enabled": False,
                 "performance_thresholds": {"largest_contentful_paint": 2500},
                 "latency_thresholds_ms": {"ttfb": 800},
-                "resource_limits": {"pages": 50, "browser_minutes": 20},
+                "resource_limits": {"pages": 20, "browser_minutes": 20, "screenshots": 20},
                 "log_level": "INFO",
             },
         ),
@@ -85,7 +88,7 @@ def test_default_guardrails_are_loaded(tmp_path: Path) -> None:
     settings = Settings.load(environ={}, config_path=path)
 
     assert settings.max_pages == 10
-    assert settings.max_pages_ceiling == 50
+    assert settings.page_analysis_batch_size == 20
     assert settings.max_depth_ceiling == 4
     assert settings.run_timeout_seconds == 900
     assert settings.max_retries_per_operation == 2
@@ -96,14 +99,27 @@ def test_default_guardrails_are_loaded(tmp_path: Path) -> None:
     ("override", "message"),
     [
         ({"MAX_PAGES": "0"}, "MAX_PAGES must be >= 1"),
-        ({"MAX_PAGES_CEILING": "5"}, "MAX_PAGES_CEILING must be >= MAX_PAGES"),
+        ({"PAGE_ANALYSIS_BATCH_SIZE": "0"}, "PAGE_ANALYSIS_BATCH_SIZE must be >= 1"),
+        ({"MAX_PAGES": "30"}, "MAX_PAGES must be <= PAGE_ANALYSIS_BATCH_SIZE"),
+        ({"MAX_DISCOVERY_FETCHES_IN_FLIGHT": "0"}, "MAX_DISCOVERY_FETCHES_IN_FLIGHT must be >= 1"),
         ({"MAX_DEPTH": "-1"}, "MAX_DEPTH must be >= 0"),
         ({"MAX_DEPTH_CEILING": "1"}, "MAX_DEPTH_CEILING must be >= MAX_DEPTH"),
         ({"RUN_TIMEOUT_SECONDS": "0"}, "RUN_TIMEOUT_SECONDS must be >= 1"),
         ({"MAX_RETRIES_PER_OPERATION": "-1"}, "MAX_RETRIES_PER_OPERATION must be >= 0"),
         ({"RETRY_JITTER_RATIO": "1.1"}, "RETRY_JITTER_RATIO must be between"),
         ({"LOG_LEVEL": "verbose"}, "LOG_LEVEL must be one of"),
-        ({"APP_NAME": " "}, "APP_NAME must not be empty"),
+        ({"LEASE_SECONDS": "0"}, "LEASE_SECONDS must be >= 1"),
+        ({"MAX_LEASE_ATTEMPTS": "0"}, "MAX_LEASE_ATTEMPTS must be >= 1"),
+        ({"APPLICATION_VERSION": " "}, "APPLICATION_VERSION must not be empty"),
+        (
+            {
+                "RUNTIME_ENVIRONMENT": "production",
+                "ALLOW_LOOPBACK_TARGETS": "true",
+                "DATABASE_URL": "postgres://example",
+                "S3_BUCKET": "artifacts",
+            },
+            "ALLOW_LOOPBACK_TARGETS is permitted only in local/test",
+        ),
     ],
 )
 def test_invalid_guardrail_relationships_fail_startup(

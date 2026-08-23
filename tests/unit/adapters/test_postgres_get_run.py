@@ -68,5 +68,34 @@ def test_postgres_get_run_requires_tenant_match() -> None:
     assert loaded is not None
     assert loaded.tenant_id == "tenant-a"
     assert any(
+        "set_config('app.tenant_id'" in sql for sql, _ in cursor.statements
+    )
+    assert any(
         "WHERE tenant_id = %s AND run_id = %s" in sql for sql, _ in cursor.statements
     )
+
+
+def test_postgres_claim_uses_security_definer_function_without_tenant_session() -> None:
+    """Queue claims must see eligible work across tenants."""
+    from datetime import datetime, timezone
+
+    cursor = FakeCursor(row=None)
+    connection = FakeConnection(cursor)
+    repo = PostgresScanRepository(
+        "postgresql://example",
+        connect=lambda url: connection,
+    )
+
+    claimed = repo.claim_run(
+        "worker-a",
+        "0.1.0",
+        60,
+        datetime.now(timezone.utc),
+        max_attempts=3,
+    )
+
+    assert claimed is None
+    sql = " ".join(statement for statement, _ in cursor.statements)
+    assert "claim_next_analysis_run" in sql
+    assert "set_config('app.tenant_id'" not in sql
+

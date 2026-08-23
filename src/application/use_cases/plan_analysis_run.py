@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
 
+from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
 from application.orchestration.crawl_planner import CrawlPlannerService
+from application.orchestration.discovery_batch_processor import DiscoveryBatchProcessor
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import RunState
-from ports.outbound.link_discovery import LinkDiscoveryPort
 from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.repository import ScanRepositoryPort
 from ports.outbound.results import DiscoveredLink
@@ -21,14 +22,18 @@ class PlanAnalysisRun:
         self,
         repository: ScanRepositoryPort,
         crawl_planner: CrawlPlannerService,
-        link_discovery: LinkDiscoveryPort,
+        discovery_batch_processor: DiscoveryBatchProcessor,
+        candidate_sanitizer: CandidateUrlSanitizer,
         logger: StructuredLoggerPort,
+        max_discovered_urls: int,
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
         self._crawl_planner = crawl_planner
-        self._link_discovery = link_discovery
+        self._discovery_batch_processor = discovery_batch_processor
+        self._candidate_sanitizer = candidate_sanitizer
         self._logger = logger
+        self._max_discovered_urls = max_discovered_urls
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -37,6 +42,8 @@ class PlanAnalysisRun:
             raise ValidationError("run_id not found")
         if run.state is not RunState.PLANNING:
             raise ValidationError("run must be in PLANNING state")
+        if run.pages:
+            return
 
         discoveries = self._discover(
             self._crawl_planner.normalize_url(run.target_url.value),
@@ -62,6 +69,7 @@ class PlanAnalysisRun:
                 "scan_run_id": run.run_id,
                 "state": run.state.value,
                 "pages_planned": plan.coverage.pages_planned,
+                "page_analysis_batch_size": run.preferences.max_pages,
             },
         )
 
@@ -75,23 +83,53 @@ class PlanAnalysisRun:
         discoveries: Dict[str, Tuple[DiscoveredLink, ...]] = {}
         frontier: List[Tuple[str, int]] = [(seed_url, 0)]
         seen = {seed_url}
-        while frontier:
-            page_url, depth = frontier.pop(0)
-            links = tuple(
-                DiscoveredLink(
-                    url=self._crawl_planner.normalize_url(link.url),
-                    robots_allowed=link.robots_allowed,
-                )
-                for link in self._link_discovery.discover(page_url)
+        while frontier and len(seen) <= self._max_discovered_urls:
+            current_depth = frontier[0][1]
+            batch: List[Tuple[str, int]] = []
+            while frontier and frontier[0][1] == current_depth:
+                batch.append(frontier.pop(0))
+            results = self._discovery_batch_processor.fetch_batch(
+                tuple(page_url for page_url, _depth in batch),
             )
-            discoveries[page_url] = links
-            if depth >= max_depth:
-                continue
-            for link in links:
-                if link.url in seen or self._origin(link.url) != origin:
+            for (page_url, depth), result in zip(batch, results):
+                if result.error is not None:
+                    self._logger.warning(
+                        "analysis_run.discovery_page_failed",
+                        {
+                            "page_url": page_url,
+                            "error_type": type(result.error).__name__,
+                        },
+                    )
+                links = tuple(
+                    DiscoveredLink(
+                        url=self._crawl_planner.normalize_url(link.url),
+                        robots_allowed=link.robots_allowed,
+                    )
+                    for link in result.links
+                )
+                discoveries[page_url] = links
+                if depth >= max_depth:
                     continue
-                seen.add(link.url)
-                frontier.append((link.url, depth + 1))
+                for link in links:
+                    if link.url in seen or self._origin(link.url) != origin:
+                        continue
+                    reason = self._candidate_sanitizer.skip_reason(
+                        link.url,
+                        is_seed=False,
+                    )
+                    if reason is not None:
+                        self._logger.warning(
+                            "analysis_run.candidate_skipped",
+                            {
+                                "page_url": link.url,
+                                "reason": reason,
+                            },
+                        )
+                        continue
+                    if len(seen) >= self._max_discovered_urls:
+                        break
+                    seen.add(link.url)
+                    frontier.append((link.url, depth + 1))
         return discoveries
 
     @staticmethod

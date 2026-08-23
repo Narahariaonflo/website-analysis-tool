@@ -40,6 +40,7 @@ class BrowserEvidenceResult:
     dom_artifact_ref: Optional[str] = None
     console_artifact_ref: Optional[str] = None
     truncated: bool = False
+    limitations: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

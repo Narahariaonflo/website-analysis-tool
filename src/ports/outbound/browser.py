@@ -15,3 +15,6 @@ class BrowserPort(Protocol):
         request: BrowserCaptureRequest,
     ) -> BrowserEvidenceResult:
         """Collect page evidence for a URL."""
+
+    async def close_run(self, run_id: str) -> None:
+        """Release any browser session owned by the run."""

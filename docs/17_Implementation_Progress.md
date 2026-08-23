@@ -12,7 +12,7 @@
 | Status | Active |
 | Upstream | `12_Implementation_Plan.md`, `16_Engineering_Backlog.md` |
 | Audience | Product, Engineering, QA |
-| Last updated | 2026-08-11 |
+| Last updated | 2026-08-19 |
 | File | `17_Implementation_Progress.md` |
 
 
@@ -22,14 +22,14 @@
 
 ORCA’s **documentation set is complete and approved**. The **local MVP vertical slice is largely implemented**: submit URL → validate → crawl → collect evidence → run specialised agents → aggregate → publish HTML/Markdown reports via API and a minimal UI.
 
-**Overall status:** functional local MVP is in place; production hardening and real tool adapters (axe-core, Lighthouse CLI, LLM provider) remain open.
+**Overall status:** functional local MVP exit (M21/WP6) is in place with fixture-site acceptance; production hardening and real tool adapters (axe-core, Lighthouse CLI, LLM provider) remain open.
 
 | Area | Status |
 |---|---|
 | Documentation (`00`–`16`) | Complete / Approved |
 | Local MVP pipeline (WP0–WP5 / M1–M20) | Largely done |
-| Hardening & MVP exit checklist (WP6 / M21) | Partial |
-| Production readiness (WP7 / M22–M24) | Started (Postgres/S3 + Docker Compose); not release-ready |
+| Hardening & MVP exit checklist (WP6 / M21) | Done for functional MVP (fixture axe/Lighthouse/LLM gaps recorded) |
+| Production readiness (WP7 / M22–M24) | M22–M23 done; M24 cost/release validation open |
 
 ---
 
@@ -130,7 +130,7 @@ All planned product/engineering docs are written and approved:
 | Capability | Notes |
 |---|---|
 | Bounded crawl planner | `max_pages` / `max_depth`, deny paths, coverage limitations |
-| HTML fetch + link discovery | HTTP adapters behind ports |
+| HTML fetch + link discovery | HTTP adapters behind ports; same-depth planning fetches via `DiscoveryBatchProcessor` (`MAX_DISCOVERY_FETCHES_IN_FLIGHT`) |
 | Playwright browser adapter | Navigation, DOM/console/screenshot capture |
 | Browser evidence collector | Budget-aware screenshots, retries, secret masking |
 | Local artifact store | Filesystem artifact store |
@@ -169,7 +169,7 @@ Coordinator: `AgentExecutionCoordinator` with concurrency limits and failure iso
 | Sensitive data masking | `SensitiveDataMasker` |
 | Local persistence | SQLite repository + filesystem artifacts (`local` / `test`) |
 | External persistence adapters | `PostgresScanRepository`, `S3ArtifactStore` selected for `docker` / `staging` / `production` |
-| Local infra compose | `docker-compose.yml` — Postgres 16 + MinIO (S3-compatible) |
+| Local infra compose | `docker-compose.yml` — Postgres 16, MinIO, migrate, API `:8000`, dispatcher; in-container `postgres:5432` / `http://minio:9000` |
 
 ### 4.7 Test coverage present
 
@@ -191,17 +191,17 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 | M7 | Browser evidence (Playwright) | **Done** (local path) |
 | M8 | Agent execution coordinator | **Done** |
 | M9–M12 | SEO, HTML, Console, Broken Link | **Done** |
-| M13 | Accessibility | **Partial** — fixture axe, not production axe-core |
-| M14 | Performance | **Partial** — fixture Lighthouse mapping; PSI gated/off by default |
+| M13 | Accessibility | **Done for MVP** — `FixtureAxeAdapter` (deterministic subset; not production axe-core) |
+| M14 | Performance | **Done for MVP** — mapping Lighthouse adapter; PSI gated/off by default |
 | M15 | Latency | **Done** (header-probe based) |
 | M16 | Security hygiene | **Done** (headers + masked secret patterns) |
 | M17 | Aggregation / scoring | **Done** |
-| M18 | Assistive narrative (LLM) | **Partial** — service + fallback done; provider adapter not wired |
+| M18 | Assistive narrative (LLM) | **Partial** — deterministic fallback is default; no provider adapter wired |
 | M19 | Report render / download | **Done** |
 | M20 | API + minimal UI | **Done** |
-| M21 | Hardening + functional MVP exit | **Partial** — retries/masking present; full acceptance/metrics checklist open |
-| M22 | Production data adapters | **Started** — Postgres/S3 adapters + compose; RLS/migrations/retention incomplete vs DOC-08/14 |
-| M23 | Durable deployment runtime | **Not started** — no dispatcher/worker leases/migration runtime yet |
+| M21 | Hardening + functional MVP exit | **Done** — PARTIAL/FAILED, S17 metrics, secret-leak, fixture-site acceptance |
+| M22 | Production data adapters | **Done** — tenant RLS + explicit migrations + private checksum-immutable S3; JSON-blob run payload remains vs full DOC-08 normalized schema |
+| M23 | Durable deployment runtime | **Done** — leases/claim/reclaim, split runtime units, health/metrics, retention, Dockerfile + Kubernetes manifests; K8s Job API client and Vault remain later |
 | M24 | Production cost/release validation | **Not started** |
 
 ---
@@ -216,26 +216,33 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 | WP3 Core agents | SEO/HTML/Console/Links/A11y + coordinator | **Mostly complete** (a11y fixture-level) |
 | WP4 Perf / latency / security | Remaining agents | **Mostly complete** (perf fixture-level) |
 | WP5 Aggregate + reports | Dedup, narrative, HTML/MD, preview | **Mostly complete** (deterministic narrative default) |
-| WP6 Hardening / MVP exit | Retries, PARTIAL semantics, acceptance suite | **In progress** |
-| WP7 Production readiness | Postgres/S3, durable topology, release gates | **Early** |
+| WP6 Hardening / MVP exit | Retries, PARTIAL semantics, acceptance suite | **Complete** |
+| WP7 Production readiness | Postgres/S3, durable topology, release gates | **M22–M23 complete; M24 open** |
 
 ---
 
 ## 7. Remaining work (next)
 
-### Near-term (close functional MVP / M21)
+### Recorded local/MVP tool gaps (intentional)
 
-1. Replace fixture axe and mapping Lighthouse with real tool adapters (or document intentional local stubs + gap recording).
-2. Wire an optional LLM assist adapter behind `LlmAssistPort` (keep deterministic fallback).
-3. Complete hardening acceptance: budget → `PARTIAL`, no-evidence → `FAILED`, secret-leak regressions, required metrics/correlation assertions.
-4. Expand fixture-site acceptance coverage for US-001–US-016.
+These adapters are deterministic stand-ins for local/test. They satisfy M21 fixture-site exit; production-quality replacements remain later work:
 
-### Production track (M22–M24)
+1. `FixtureAxeAdapter` — subset of axe rules (currently `image-alt`) from HTML snapshots, not axe-core.
+2. `MappingLighthouseAdapter` — URL/path metric map, not Lighthouse CLI.
+3. `LlmAssistPort` — unused by default; `AssistiveNarrativeService` publishes the deterministic fallback. Optional AI enrichment (US-012) may stay deferred while that fallback remains green.
 
-1. Harden Postgres tenant isolation (RLS), migrations, retention.
-2. Harden S3 immutability/checksum and private object policy.
-3. Add durable API/dispatcher/worker runtime per `14_Deployment.md`.
-4. Run cost/load/release validation per `15_Cost_Optimization.md`.
+### Production track (M24)
+
+1. Run cost/load/release validation per `15_Cost_Optimization.md`.
+2. Expand PostgreSQL persistence from JSON-blob runs to the normalized DOC-08 schema (pages, findings, evidence, artifact metadata rows).
+3. Optionally replace fixture axe/Lighthouse and wire a provider behind `LlmAssistPort`.
+4. Optionally add a Kubernetes Job API launcher (dispatcher currently claims and uses an in-process launcher; worker Jobs are defined in manifests).
+
+M23 delivered: PostgreSQL durable queue with `FOR UPDATE SKIP LOCKED` / SQLite `BEGIN IMMEDIATE` leases, heartbeat/reclaim, global admission, resume-safe processing, `/health/live` `/health/ready` `/metrics`, retention cleanup, explicit migrate/dispatcher/worker/retention commands, and non-root Kubernetes manifests with default-deny plus public-only worker egress exceptions. Local/test APIs still process inline; docker/staging/production APIs enqueue only.
+
+Operational scan UX (post-M23): omitted `max_pages` uses `min(eligible, PAGE_ANALYSIS_BATCH_SIZE)` (default 20); UI poll matches run timeout; `ProcessAnalysisRun` enforces `RUN_TIMEOUT` during evidence and agents then publishes; planning discovery is capped; docker dispatcher launches workers without blocking the poll loop and heartbeats the lease; screenshot budget matches the page batch size and never fails the run; finding preview includes collapsed location (URL + element hint). One Chromium is reused per run.
+
+M22 delivered: explicit forward-only Postgres migrations with advisory lock (not auto-run at startup), `app.tenant_id` RLS session context, optimistic run versions, tenant-scoped object keys (`tenant_id/run_id/{uuid}.md|.html`), private S3 puts, SHA-256 verify-on-read, overwrite rejection, and checksum-mismatch reconciliation. Download `Content-Disposition` reconstructs a human-readable `website-health-report_{host}_{timestamp}` name so storage keys stay short on Windows.
 
 ---
 
@@ -246,7 +253,7 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 | US-001–US-003 | Submit, policy, crawl | Implemented in local path |
 | US-004–US-009 | Agents + evidence | Implemented; a11y/perf use fixture adapters |
 | US-010–US-014 | Aggregate, narrative, reports, UI | Implemented; narrative is deterministic unless LLM injected |
-| US-015–US-016 | Budgets, masking, observability | Partially implemented; full M21 exit evidence still open |
+| US-015–US-016 | Budgets, masking, observability | Implemented; M21 acceptance covers PARTIAL/FAILED, metrics, masking |
 
 ---
 
@@ -256,6 +263,6 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 - **MVP scope (binding):** `04_High_Level_Design.md`
 - **Phased delivery plan:** `12_Implementation_Plan.md`
 - **Testable milestone checklist:** `16_Engineering_Backlog.md`
-- **This file:** living progress snapshot of plan vs code as of 2026-08-11
+- **This file:** living progress snapshot of plan vs code as of 2026-08-19
 
 When implementation and docs diverge, **documentation wins** and code is corrected (`16_Engineering_Backlog.md` §9).

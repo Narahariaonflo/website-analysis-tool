@@ -82,3 +82,39 @@ def test_aggregation_dedupes_and_ranks_by_severity() -> None:
     assert aggregated.agent_failures
     assert len(aggregated.findings) == 2
 
+
+def test_aggregation_merges_affected_urls_for_same_fingerprint() -> None:
+    """Equivalent findings across pages keep one record and all URLs."""
+    first = make_finding(
+        category="seo",
+        severity=Severity.HIGH,
+        title="Missing document title",
+        description="missing title",
+        page_url="https://example.com/",
+        summary="page-1",
+        kind=EvidenceKind.DOM,
+        signal="missing_title",
+    )
+    second = make_finding(
+        category="seo",
+        severity=Severity.HIGH,
+        title="Missing document title",
+        description="missing title",
+        page_url="https://example.com/about",
+        summary="page-2",
+        kind=EvidenceKind.DOM,
+        signal="missing_title",
+    )
+
+    aggregated = FindingAggregationService().aggregate((_result(first), _result(second)))
+
+    assert len(aggregated.findings) == 1
+    assert [item.page_url for item in aggregated.findings[0].evidence] == [
+        "https://example.com/",
+        "https://example.com/about",
+    ]
+    assert aggregated.affected_urls[first.fingerprint] == (
+        "https://example.com/",
+        "https://example.com/about",
+    )
+

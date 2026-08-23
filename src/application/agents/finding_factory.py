@@ -22,6 +22,7 @@ def make_finding(
     rule_id: str = "",
     artifact_ref: Optional[str] = None,
     confidence: float = 1.0,
+    location: str = "",
 ) -> Finding:
     """Create one finding with required evidence and deterministic fingerprint."""
     evidence = Evidence(
@@ -32,7 +33,7 @@ def make_finding(
         artifact_ref=artifact_ref,
     )
     fingerprint = "|".join(
-        part for part in (category, page_url, signal, rule_id) if part
+        part for part in (category, signal, rule_id) if part
     )
     return Finding(
         finding_id=str(uuid4()),
@@ -43,4 +44,5 @@ def make_finding(
         fingerprint=fingerprint,
         evidence=[evidence],
         confidence=confidence,
+        location=location or summary,
     )

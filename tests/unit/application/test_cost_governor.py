@@ -27,6 +27,18 @@ def test_preferences_may_reduce_but_not_raise_ceilings() -> None:
     assert governor.validate_preferences(50, 5).code == "MAX_DEPTH_EXCEEDED"
 
 
+def test_page_budget_matches_analysis_batch_size() -> None:
+    """The cost governor page cap is the analysis batch size."""
+    governor = InMemoryCostGovernor(
+        max_pages=20,
+        max_depth=4,
+        resource_limits={"pages": 20.0},
+        policy_version="test-v1",
+    )
+    assert governor.validate_preferences(20, 2).allowed is True
+    assert governor.validate_preferences(21, 2).code == "MAX_PAGES_EXCEEDED"
+
+
 def test_reservation_is_atomic_bounded_and_idempotent() -> None:
     """Repeated IDs do not double reserve and overspend is denied."""
     governor = make_governor()

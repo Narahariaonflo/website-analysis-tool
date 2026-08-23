@@ -11,7 +11,7 @@
 | Upstream | `02_User_Stories.md` (Approved), `03_System_Architecture.md` (Approved), `04_High_Level_Design.md` (Approved) |
 | Downstream | `06_API_Specification.md`, `07_Agent_Architecture.md`, `08_Database_Design.md`, `13_Testing_Strategy.md` |
 | Audience | Software Engineering, AI Engineering, DevOps, QA, Security |
-| Last updated | 2026-08-04 |
+| Last updated | 2026-08-20 |
 | File | `05_Low_Level_Design.md` |
 
 ---
@@ -110,7 +110,7 @@ Load normalized summary, render both formats, store immutable artifacts, and mar
 
 ### 7.1 `CrawlPlannerService`
 
-Normalizes the base URL, discovers candidate links, applies page/depth rules, filters denied targets, and returns a stable `PageTarget` queue with coverage metadata. The planner uses breadth-first discovery starting from depth `0` and stops when hard limits are reached.
+Normalizes the base URL, discovers candidate links, applies page/depth rules, filters denied targets and non-document candidates (`CandidateUrlSanitizer`), and returns a stable `PageTarget` queue with coverage metadata. The planner uses breadth-first discovery starting from depth `0` and stops when hard limits are reached. The page budget is `preferences.max_pages`, which is `PAGE_ANALYSIS_BATCH_SIZE` when the client omits `max_pages`. `PlanAnalysisRun` fetches each depth through `DiscoveryBatchProcessor` (bounded `ThreadPoolExecutor`); queue order stays the sequential BFS parent order. Per-URL `discover` exceptions become empty link sets so sibling pages in the same batch are still applied. Malformed or non-document hrefs are omitted from the HTTP frontier and the scan queue. Claim/deserialize of a run uses tolerant ISO timestamps; one unreadable payload fails that run only.
 
 ### 7.2 `AgentExecutionCoordinator`
 

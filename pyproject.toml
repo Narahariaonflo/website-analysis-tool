@@ -29,6 +29,7 @@ production = [
 docker = [
     "psycopg[binary]",
     "boto3",
+    "playwright",
 ]
 
 [tool.setuptools]
@@ -37,6 +38,9 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = true
+
+[tool.setuptools.package-data]
+"adapters.inbound.ui" = ["assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -50,10 +54,12 @@ markers = [
     "integration: adapter or service integration tests",
     "browser: browser-runtime tests",
     "e2e: full workflow tests",
+    "acceptance: fixture-site MVP exit tests",
     "security: adversarial security tests",
     "resilience: fault and recovery tests",
     "performance: capacity and latency tests",
     "slow: intentionally long-running tests",
+    "network: optional live public-internet checks (off in CI)",
 ]
 
 [tool.coverage.run]
@@ -61,6 +67,8 @@ branch = true
 source = ["src"]
 omit = [
     "src/adapters/outbound/browser/playwright_browser.py",
+    "src/adapters/inbound/runtime/__main__.py",
+    "src/adapters/outbound/postgres/migrate.py",
 ]
 
 [tool.coverage.report]

@@ -42,6 +42,7 @@ class HtmlDocumentAgentService:
                     summary="html[lang] is missing from the document snapshot.",
                     kind=EvidenceKind.DOM,
                     signal="missing_lang",
+                    location="html[lang]",
                 ),
             )
         if len(_H1_RE.findall(task.page_evidence.dom_summary)) != 1:
@@ -55,6 +56,7 @@ class HtmlDocumentAgentService:
                     summary=f"h1_count={result.signals.get('h1_count', 'unknown')}",
                     kind=EvidenceKind.DOM,
                     signal="h1_count",
+                    location="h1",
                 ),
             )
         return AgentResult(

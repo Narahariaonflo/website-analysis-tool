@@ -77,6 +77,42 @@ def test_valid_run_finalizes_and_round_trips() -> None:
     assert restored.state is RunState.COMPLETED
     assert restored.artifacts[0].storage_ref == "report.html"
     assert restored.updated_at == run.updated_at
+    assert restored.version == 1
+    assert restored.lease is None
+
+
+def test_work_lease_round_trips_and_clears_on_failure() -> None:
+    """Leases persist through records and drop on terminal failure."""
+    from datetime import datetime, timedelta, timezone
+
+    run = make_run()
+    expires = datetime.now(timezone.utc) + timedelta(seconds=30)
+    run.assign_lease("worker-a", expires, 1, "0.1.0")
+    restored = AnalysisRun.from_record(run.to_record())
+    assert restored.lease is not None
+    assert restored.lease.owner_id == "worker-a"
+    restored.transition_to(RunState.VALIDATING)
+    restored.set_failure("worker crashed past retry budget")
+    assert restored.lease is None
+
+
+def test_work_lease_rejects_invalid_identity() -> None:
+    """Leases require owner, version, attempt, and timezone-aware expiry."""
+    from datetime import datetime, timezone
+
+    from domain.value_objects.work_lease import WorkLease
+
+    expires = datetime.now(timezone.utc)
+    with pytest.raises(ValidationError, match="owner_id"):
+        WorkLease("", expires, 1, "0.1.0")
+    with pytest.raises(ValidationError, match="application_version"):
+        WorkLease("worker-a", expires, 1, " ")
+    with pytest.raises(ValidationError, match="attempt"):
+        WorkLease("worker-a", expires, 0, "0.1.0")
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        WorkLease("worker-a", datetime.now(), 1, "0.1.0")
+
+
 
 
 def test_finding_requires_evidence_and_valid_confidence() -> None:
@@ -148,7 +184,7 @@ def test_terminal_states_reject_further_transitions(state: RunState) -> None:
 
 @pytest.mark.parametrize(
     "state",
-    [RunState.VALIDATING, RunState.PLANNING, RunState.RUNNING, RunState.AGGREGATING, RunState.RENDERING],
+    [RunState.ACCEPTED, RunState.VALIDATING, RunState.PLANNING, RunState.RUNNING, RunState.AGGREGATING, RunState.RENDERING],
 )
 def test_failure_exits_require_and_preserve_reason(state: RunState) -> None:
     """Every documented failure exit records a non-empty terminal reason."""

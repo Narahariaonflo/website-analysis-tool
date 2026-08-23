@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from application.dto.analysis import StartAnalysisRequest
 from domain.entities.analysis_run import AnalysisRun
+from domain.exceptions.errors import ValidationError
 from domain.value_objects.scan import ScanPreferences, TargetUrl
 from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.repository import ScanRepositoryPort
@@ -16,13 +17,17 @@ class StartAnalysisRun:
         self,
         repository: ScanRepositoryPort,
         logger: StructuredLoggerPort,
+        max_queued_runs_global: int,
     ) -> None:
         """Store dependencies for the use case."""
         self._repository = repository
         self._logger = logger
+        self._max_queued_runs_global = max_queued_runs_global
 
     def execute(self, request: StartAnalysisRequest) -> AnalysisRun:
         """Accept and persist a new run without performing network work."""
+        if self._repository.count_unfinished() >= self._max_queued_runs_global:
+            raise ValidationError("global queue is full")
         preferences = ScanPreferences(
             max_pages=request.max_pages,
             max_depth=request.max_depth,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
 from application.orchestration.crawl_planner import CrawlPlannerService
 from domain.value_objects.operational import PolicyDecision
 from domain.value_objects.scan import ScanPreferences
@@ -27,6 +28,10 @@ def make_planner(max_discovered_urls: int = 20) -> CrawlPlannerService:
         max_discovered_urls=max_discovered_urls,
         denied_path_prefixes=frozenset({"/admin", "/logout"}),
         tracking_query_parameters=frozenset({"utm_source", "gclid"}),
+        candidate_sanitizer=CandidateUrlSanitizer(
+            non_document_extensions=frozenset({"css", "woff2", "js"}),
+            non_document_query_parameters=frozenset({"ical"}),
+        ),
     )
 
 
@@ -105,3 +110,27 @@ def test_tracking_variants_share_one_page_budget_entry() -> None:
         "https://example.com/",
         "https://example.com/product?id=1",
     ]
+
+
+def test_planner_skips_css_fonts_and_ical_without_consuming_page_budget() -> None:
+    """Non-document hrefs must not occupy max_pages slots."""
+    seed = "https://example.com/"
+    plan = make_planner().build_queue(
+        seed,
+        ScanPreferences(max_pages=3, max_depth=1),
+        {
+            seed: (
+                DiscoveredLink("https://example.com/theme.css"),
+                DiscoveredLink("https://example.com/font.woff2"),
+                DiscoveredLink("https://example.com/events/?ical=1"),
+                DiscoveredLink("https://example.com/about"),
+                DiscoveredLink("https://example.com/contact"),
+            ),
+        },
+    )
+    assert [page.url for page in plan.pages] == [
+        "https://example.com/",
+        "https://example.com/about",
+        "https://example.com/contact",
+    ]
+    assert "https://example.com/theme.css" not in [page.url for page in plan.pages]

@@ -40,6 +40,10 @@ class FakeBrowser:
             screenshot_ref="memory://shot.png" if request.capture_screenshot else None,
         )
 
+    async def close_run(self, run_id: str) -> None:
+        """No persistent browser session in collector unit tests."""
+        del run_id
+
 
 class RecordingLogger:
     """Capture warning and info events."""
@@ -139,4 +143,5 @@ def test_collector_skips_screenshot_when_budget_exhausted(tmp_path: Path) -> Non
     )
 
     assert result.screenshot_ref is None
+    assert "SCREENSHOT_BUDGET_EXHAUSTED" in result.limitations
     assert "browser_evidence.screenshot_budget_exhausted" in logger.events

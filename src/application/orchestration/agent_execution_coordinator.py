@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import Callable, Mapping, Sequence, Tuple
+from typing import Callable, Mapping, Optional, Sequence, Tuple
 
 from application.agents.contracts import (
     AgentFailure,
@@ -20,6 +20,7 @@ from domain.value_objects.enums import (
 )
 from domain.value_objects.scan import ScanPreferences
 from ports.outbound.logger import StructuredLoggerPort
+from ports.outbound.metrics import MetricsPort
 
 
 AgentHandler = Callable[[AgentTask], AgentResult]
@@ -32,11 +33,13 @@ class AgentExecutionCoordinator:
         self,
         agents: Mapping[AgentKind, AgentHandler],
         logger: StructuredLoggerPort,
+        metrics: MetricsPort,
         max_in_flight: int,
     ) -> None:
         """Store agent handlers and concurrency ceiling."""
         self._agents = dict(agents)
         self._logger = logger
+        self._metrics = metrics
         self._max_in_flight = max_in_flight
 
     async def execute(
@@ -47,6 +50,7 @@ class AgentExecutionCoordinator:
         pages: Sequence[PageTarget],
         preferences: ScanPreferences,
         evidence_by_url: Mapping[str, PageEvidenceRef],
+        deadline_at: Optional[datetime] = None,
     ) -> Tuple[AgentResult, ...]:
         """Run the enabled agent matrix and return structured results."""
         tasks = [
@@ -67,6 +71,8 @@ class AgentExecutionCoordinator:
 
         async def _run(task: AgentTask) -> AgentResult:
             async with semaphore:
+                if deadline_at is not None and datetime.now(timezone.utc) >= deadline_at:
+                    return self._skipped(task)
                 return await loop.run_in_executor(
                     None,
                     self._execute_task,
@@ -74,6 +80,20 @@ class AgentExecutionCoordinator:
                 )
 
         return tuple(await asyncio.gather(*(_run(task) for task in tasks)))
+
+    def _skipped(self, task: AgentTask) -> AgentResult:
+        """Return a deadline skip without invoking the agent handler."""
+        now = datetime.now(timezone.utc)
+        return AgentResult(
+            task_id=task.task_id,
+            run_id=task.run_id,
+            agent_name=task.agent_name,
+            page_url=task.page_target.url,
+            status=AgentTaskStatus.SKIPPED,
+            warnings=("RUN_TIMEOUT",),
+            started_at=now,
+            finished_at=now,
+        )
 
     def _execute_task(self, task: AgentTask) -> AgentResult:
         """Execute one agent task and convert unexpected errors into failures."""
@@ -107,6 +127,15 @@ class AgentExecutionCoordinator:
                 finished_at=datetime.now(timezone.utc),
             )
             del exc
+        duration_ms = (result.finished_at - result.started_at).total_seconds() * 1000
+        dimensions = {
+            "tenant_id": task.tenant_id,
+            "scan_run_id": task.run_id,
+            "agent_name": task.agent_name.value,
+            "outcome": result.status.value,
+        }
+        self._metrics.increment("agent.outcome", dimensions=dimensions)
+        self._metrics.observe("agent.duration_ms", duration_ms, dimensions=dimensions)
         self._logger.info(
             "agent_task.finished",
             {

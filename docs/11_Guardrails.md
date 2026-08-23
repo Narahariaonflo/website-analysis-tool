@@ -9,7 +9,7 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`–`10_Security.md` (Approved) |
 | Downstream | `13_Testing_Strategy.md`, `14_Deployment.md`, `15_Cost_Optimization.md` |
-| Last updated | 2026-08-06 |
+| Last updated | 2026-08-20 |
 
 ---
 
@@ -48,16 +48,19 @@ Default increases require Architecture, Security, Product, and Platform approval
 
 | Configuration | Default | Hard ceiling |
 |---|---:|---:|
-| `MAX_PAGES_PER_RUN` | 10 | 50 |
+| `MAX_PAGES_PER_RUN` | 10 | `PAGE_ANALYSIS_BATCH_SIZE` |
+| `PAGE_ANALYSIS_BATCH_SIZE` | 20 | 20 |
 | `MAX_CRAWL_DEPTH` | 2 | 4 |
 | `MAX_DISCOVERED_URLS` | 200 | 1,000 |
+| `NON_DOCUMENT_URL_EXTENSIONS` | css, js, map, woff, woff2, ttf, eot, png, jpg, jpeg, gif, svg, ico, webp, avif, mp4, mp3, pdf, zip, xml, json | named list |
+| `NON_DOCUMENT_QUERY_PARAMETERS` | ical | named list |
 | `MAX_REDIRECTS_PER_NAVIGATION` | 5 | 10 |
 | `MAX_URL_LENGTH_BYTES` | 2,048 | 4,096 |
 | `MAX_QUERY_PARAMETERS` | 25 | 50 |
 
 Rules:
 
-1. Seed URL is depth `0`; breadth-first discovery is deterministic.
+1. Seed URL is depth `0`; breadth-first discovery is deterministic. Same-depth HTTP link discovery may fetch in parallel up to `MAX_DISCOVERY_FETCHES_IN_FLIGHT`; child expansion uses parent order after the whole depth batch finishes, not completion order. One page `discover` failure records empty links for that URL and does not drop sibling successes. Target Policy still runs before each GET.
 2. Crawl is same-origin by default: normalized scheme, host, and effective port.
 3. `www`/apex and subdomains are distinct origins unless tenant policy explicitly permits them.
 4. Fragments are removed; tracking parameters are removed by configured name list.
@@ -67,6 +70,11 @@ Rules:
 8. Sitemap discovery may add candidates but cannot bypass depth/page/policy limits.
 9. External link validation is enabled by default under Target Policy and HTTP-probe budget; a request may disable it only with an explicit report coverage limitation.
 10. Every candidate and redirect passes Target Policy before network access.
+11. HTTP link discovery during planning honors `MAX_DISCOVERED_URLS`; the frontier must not be unbounded.
+12. When the request omits `max_pages`, the run scans `min(eligible discovered pages, PAGE_ANALYSIS_BATCH_SIZE)`. That value is the only page cap for planning and processing.
+13. Malformed hrefs and non-document candidates (configured extensions such as CSS/fonts/scripts, or query names such as `ical`) are skipped with `analysis_run.candidate_skipped`. They do not consume page budget, are not HTML-fetched during planning, and do not fail the run. Target Policy still runs before any remaining GET. The submitted seed URL is not dropped by extension/query rules.
+
+Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
 
 ---
 
@@ -88,8 +96,10 @@ Rules:
 1. Deadlines use a monotonic clock.
 2. Child deadline never exceeds the run deadline; Lighthouse uses its dedicated 120-second task class rather than the standard-agent timeout.
 3. Timeout cancels affected work and releases leases/reservations in `finally` paths.
-4. Run timeout stops scheduling and aggregates usable completed results.
+4. Run timeout stops scheduling and aggregates usable completed results (`PARTIAL` with limitation `RUN_TIMEOUT` when any evidence exists; otherwise `FAILED` with code `RUN_TIMEOUT`).
 5. Security validation and report integrity timeout fail closed.
+6. Operator UI poll deadline is at least `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS`. `QUEUE_WAIT_TIMEOUT_SECONDS` is not the analysis deadline.
+7. A claimed lease is heartbeated for the full processing lifetime at about half `lease_seconds`. Default `lease_seconds` is 300. The dispatcher must not block the poll loop on one in-process scan.
 
 ---
 
@@ -125,11 +135,13 @@ Each retry rechecks deadline, policy, and budget; consumes budget; preserves tas
 | `MAX_LIGHTHOUSE_TASKS_PER_RUN` | 1 |
 | `MAX_PSI_CALLS_IN_FLIGHT_PER_RUN` | 2 |
 | `MAX_HTTP_PROBES_IN_FLIGHT_PER_RUN` | 10 |
+| `MAX_DISCOVERY_FETCHES_IN_FLIGHT` | 8 |
+| `PAGE_ANALYSIS_BATCH_SIZE` | 20 |
 | `MAX_LLM_CALLS_IN_FLIGHT_PER_RUN` | 1 |
 
 Global limits are validated deployment configuration; proposed `14_Deployment.md` values become binding only when that document is approved.
 
-Queues are bounded and tenant-fair. No unbounded task creation is allowed. A run acquires capacity immediately before work and releases it on every terminal path. Browser and Lighthouse capacity take priority over optional PSI/AI work.
+Queues are bounded and tenant-fair. No unbounded task creation is allowed. A run acquires capacity immediately before work and releases it on every terminal path. Browser and Lighthouse capacity take priority over optional PSI/AI work. `MAX_DISCOVERY_FETCHES_IN_FLIGHT` bounds HTML GETs during planning only; it is not `MAX_HTTP_PROBES_IN_FLIGHT_PER_RUN` (broken-link probes).
 
 ---
 
@@ -137,7 +149,7 @@ Queues are bounded and tenant-fair. No unbounded task creation is allowed. A run
 
 | Configuration | Default hard limit |
 |---|---:|
-| `MAX_PAGES_PER_RUN` | 50 |
+| `MAX_PAGES_PER_RUN` | 20 |
 | `MAX_BROWSER_MINUTES_PER_RUN` | 20 |
 | `MAX_LIGHTHOUSE_CALLS_PER_RUN` | 10 |
 | `MAX_PSI_CALLS_PER_RUN` | 10 |
@@ -172,7 +184,7 @@ The Cost Governor uses atomic reserve → consume/reconcile → release operatio
 | `MAX_NETWORK_EVENTS_PER_PAGE` | 1,000 |
 | `MAX_EVIDENCE_SUMMARY_CHARS` | 2,000 |
 
-Oversized streams are terminated without full buffering. Truncation is explicit in evidence metadata and reports. A finding cannot cite discarded content. Screenshots are captured only when required by an analyzer/evidence rule, not unconditionally.
+Oversized streams are terminated without full buffering. Truncation is explicit in evidence metadata and reports. A finding cannot cite discarded content. Screenshots are captured per planned page until `MAX_SCREENSHOTS_PER_RUN`, which is at least `PAGE_ANALYSIS_BATCH_SIZE`. Exhaustion records `SCREENSHOT_BUDGET_EXHAUSTED` and continues the run; it is not a failure.
 
 ---
 

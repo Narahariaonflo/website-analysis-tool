@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import timedelta
 from hashlib import sha256
 from typing import Tuple
-from urllib.parse import urlparse
 from uuid import uuid4
 
 from domain.entities.analysis_run import ReportArtifact
@@ -27,12 +26,14 @@ class PublishRunReport:
         artifact_store: ArtifactStorePort,
         report_renderer: ReportRendererPort,
         logger: StructuredLoggerPort,
+        report_retention_days: int,
     ) -> None:
         """Store dependencies for report publication."""
         self._repository = repository
         self._artifact_store = artifact_store
         self._report_renderer = report_renderer
         self._logger = logger
+        self._report_retention_days = report_retention_days
 
     def execute(self, tenant_id: str, run_id: str) -> Tuple[str, str]:
         """Create Markdown and HTML report artifacts for an aggregated run."""
@@ -48,14 +49,13 @@ class PublishRunReport:
             **summarize_findings(run.findings),
         }
         run.transition_to(RunState.RENDERING)
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-        domain_name = urlparse(run.target_url.value).netloc.replace(":", "_")
-        base_name = f"website-health-report_{domain_name}_{timestamp}"
-
         markdown = self._report_renderer.render_markdown(run)
         html = self._report_renderer.render_html(run)
-        markdown_ref = self._artifact_store.save_text(f"{base_name}.md", markdown)
-        html_ref = self._artifact_store.save_text(f"{base_name}.html", html)
+        markdown_name = f"{run.tenant_id}/{run.run_id}/{uuid4()}.md"
+        html_name = f"{run.tenant_id}/{run.run_id}/{uuid4()}.html"
+        markdown_ref = self._artifact_store.save_text(markdown_name, markdown)
+        html_ref = self._artifact_store.save_text(html_name, html)
+        retained_until = run.created_at + timedelta(days=self._report_retention_days)
         run.add_artifact(
             ReportArtifact(
                 artifact_id=str(uuid4()),
@@ -63,6 +63,7 @@ class PublishRunReport:
                 format=ReportFormat.MARKDOWN,
                 storage_ref=markdown_ref,
                 checksum=sha256(markdown.encode("utf-8")).hexdigest(),
+                retention_until=retained_until,
             ),
         )
         run.add_artifact(
@@ -72,6 +73,7 @@ class PublishRunReport:
                 format=ReportFormat.HTML,
                 storage_ref=html_ref,
                 checksum=sha256(html.encode("utf-8")).hexdigest(),
+                retention_until=retained_until,
             ),
         )
         run.finalize()

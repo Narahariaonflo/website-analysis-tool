@@ -46,8 +46,10 @@ class GetRunStatus:
             progress=RunProgress(
                 pages_planned=len(run.pages),
                 pages_completed=run.coverage.pages_scanned,
-                agent_tasks_planned=0,
-                agent_tasks_completed=0,
+                agent_tasks_planned=len(run.pages) * len(run.preferences.enabled_agents),
+                agent_tasks_completed=(
+                    run.coverage.pages_scanned * len(run.preferences.enabled_agents)
+                ),
                 findings_count=len(run.findings),
             ),
             coverage=RunCoverage(
@@ -58,7 +60,14 @@ class GetRunStatus:
             limitations=tuple(run.summary.get("limitations", [])),
             agent_failures=tuple(run.summary.get("agent_failures", [])),
             failure=(
-                SafeFailure(code="RUN_FAILED", message=run.failure_reason)
+                SafeFailure(
+                    code=(
+                        "RUN_TIMEOUT"
+                        if run.failure_reason == "timeout during the analysis"
+                        else "RUN_FAILED"
+                    ),
+                    message=run.failure_reason,
+                )
                 if run.failure_reason
                 else None
             ),

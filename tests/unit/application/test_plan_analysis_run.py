@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Mapping, Optional, Tuple
 
+from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
 from application.dto.analysis import StartAnalysisRequest
+from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
 from application.orchestration.crawl_planner import CrawlPlannerService
+from application.orchestration.discovery_batch_processor import DiscoveryBatchProcessor
 from application.use_cases.plan_analysis_run import PlanAnalysisRun
 from application.use_cases.start_analysis_run import StartAnalysisRun
 from application.use_cases.validate_analysis_run import ValidateAnalysisRun
@@ -30,6 +33,10 @@ class FakeRepository:
         if self.run and self.run.tenant_id == tenant_id and self.run.run_id == run_id:
             return self.run
         return None
+
+    def count_unfinished(self) -> int:
+        """Test doubles report an empty global queue."""
+        return 0
 
 
 class AllowAllPolicy:
@@ -107,12 +114,52 @@ class RecordingLogger:
         """Ignore debug events."""
 
 
+def _sanitizer() -> CandidateUrlSanitizer:
+    """Skip CSS/fonts/calendar feeds in planning tests."""
+    return CandidateUrlSanitizer(
+        non_document_extensions=frozenset({"css", "js", "woff", "woff2"}),
+        non_document_query_parameters=frozenset({"ical"}),
+    )
+
+
+def _plan_use_case(
+    repository: FakeRepository,
+    logger: RecordingLogger,
+    policy: AllowAllPolicy,
+    discovery: object,
+    max_discovered_urls: int = 20,
+    denied_path_prefixes: frozenset[str] = frozenset({"/admin"}),
+) -> PlanAnalysisRun:
+    """Build the planning use case with a bounded discovery batch processor."""
+    return PlanAnalysisRun(
+        repository=repository,
+        crawl_planner=CrawlPlannerService(
+            target_policy=policy,
+            max_discovered_urls=max_discovered_urls,
+            denied_path_prefixes=denied_path_prefixes,
+            tracking_query_parameters=frozenset({"utm_source"}),
+            candidate_sanitizer=_sanitizer(),
+        ),
+        discovery_batch_processor=DiscoveryBatchProcessor(
+            link_discovery=discovery,
+            max_in_flight=8,
+        ),
+        candidate_sanitizer=_sanitizer(),
+        logger=logger,
+        max_discovered_urls=max_discovered_urls,
+    )
+
+
 def test_plan_analysis_run_persists_bounded_queue() -> None:
     """Planning should persist pages, coverage, and explicit limitations."""
     repository = FakeRepository()
     logger = RecordingLogger()
     policy = AllowAllPolicy()
-    run = StartAnalysisRun(repository=repository, logger=logger).execute(
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
         StartAnalysisRequest("tenant-a", "https://example.com", 2, 1),
     )
     ValidateAnalysisRun(
@@ -120,19 +167,13 @@ def test_plan_analysis_run_persists_bounded_queue() -> None:
         target_policy=policy,
         cost_governor=LenientGovernor(),
         logger=logger,
+        metrics=InMemoryMetricsAdapter("test"),
     ).execute("tenant-a", run.run_id)
 
-    PlanAnalysisRun(
-        repository=repository,
-        crawl_planner=CrawlPlannerService(
-            target_policy=policy,
-            max_discovered_urls=20,
-            denied_path_prefixes=frozenset({"/admin"}),
-            tracking_query_parameters=frozenset({"utm_source"}),
-        ),
-        link_discovery=FakeDiscovery(),
-        logger=logger,
-    ).execute("tenant-a", run.run_id)
+    _plan_use_case(repository, logger, policy, FakeDiscovery()).execute(
+        "tenant-a",
+        run.run_id,
+    )
 
     planned = repository.run
     assert planned is not None
@@ -144,3 +185,113 @@ def test_plan_analysis_run_persists_bounded_queue() -> None:
     assert planned.coverage.pages_planned == 2
     assert "MAX_PAGES_REACHED" in planned.summary["limitations"]
     assert logger.events[-1] == "analysis_run.planned"
+
+    _plan_use_case(repository, logger, policy, FakeDiscovery()).execute(
+        "tenant-a",
+        run.run_id,
+    )
+
+    assert repository.run is not None
+    assert [page.url for page in repository.run.pages] == [
+        "https://example.com/",
+        "https://example.com/a",
+    ]
+
+
+def test_plan_discovery_stops_at_max_discovered_urls() -> None:
+    """HTTP discovery frontier cannot exceed the discovered-URL ceiling."""
+
+    class WideDiscovery:
+        def discover(self, page_url: str):
+            if page_url.endswith("example.com/"):
+                return tuple(
+                    DiscoveredLink(f"https://example.com/p{index}")
+                    for index in range(20)
+                )
+            return ()
+
+    repository = FakeRepository()
+    logger = RecordingLogger()
+    policy = AllowAllPolicy()
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
+        StartAnalysisRequest("tenant-a", "https://example.com", 50, 1),
+    )
+    ValidateAnalysisRun(
+        repository=repository,
+        target_policy=policy,
+        cost_governor=LenientGovernor(),
+        logger=logger,
+        metrics=InMemoryMetricsAdapter("test"),
+    ).execute("tenant-a", run.run_id)
+    planner = _plan_use_case(
+        repository,
+        logger,
+        policy,
+        WideDiscovery(),
+        max_discovered_urls=5,
+        denied_path_prefixes=frozenset(),
+    )
+    planner.execute("tenant-a", run.run_id)
+    assert repository.run is not None
+    assert repository.run.coverage.pages_discovered <= 5
+
+
+class PartialFailureDiscovery:
+    """Return children for siblings while raising on one same-depth URL."""
+
+    def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        """Raise on /b; otherwise return deterministic same-origin links."""
+        if page_url.rstrip("/").endswith("/b"):
+            raise RuntimeError("forced discovery failure")
+        if page_url in {"https://example.com", "https://example.com/"}:
+            return (
+                DiscoveredLink("https://example.com/a"),
+                DiscoveredLink("https://example.com/b"),
+                DiscoveredLink("https://example.com/c"),
+            )
+        if page_url.rstrip("/").endswith("/a"):
+            return (DiscoveredLink("https://example.com/a/1"),)
+        if page_url.rstrip("/").endswith("/c"):
+            return (DiscoveredLink("https://example.com/c/1"),)
+        return ()
+
+
+def test_plan_keeps_sibling_discoveries_when_one_url_raises() -> None:
+    """A failed depth-1 fetch must not drop other pages discovered in that batch."""
+    repository = FakeRepository()
+    logger = RecordingLogger()
+    policy = AllowAllPolicy()
+    run = StartAnalysisRun(
+        repository=repository,
+        logger=logger,
+        max_queued_runs_global=100,
+    ).execute(
+        StartAnalysisRequest("tenant-a", "https://example.com", 10, 2),
+    )
+    ValidateAnalysisRun(
+        repository=repository,
+        target_policy=policy,
+        cost_governor=LenientGovernor(),
+        logger=logger,
+        metrics=InMemoryMetricsAdapter("test"),
+    ).execute("tenant-a", run.run_id)
+    _plan_use_case(
+        repository,
+        logger,
+        policy,
+        PartialFailureDiscovery(),
+        denied_path_prefixes=frozenset(),
+    ).execute("tenant-a", run.run_id)
+    planned = repository.run
+    assert planned is not None
+    urls = [page.url for page in planned.pages]
+    assert "https://example.com/a" in urls
+    assert "https://example.com/c" in urls
+    assert "https://example.com/a/1" in urls
+    assert "https://example.com/c/1" in urls
+    assert "analysis_run.discovery_page_failed" in logger.events
+

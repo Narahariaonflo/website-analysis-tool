@@ -18,7 +18,7 @@ REQUIRED_CONFIG_KEYS = {
     "database_filename",
     "artifact_directory",
     "max_pages",
-    "max_pages_ceiling",
+    "page_analysis_batch_size",
     "max_depth",
     "max_depth_ceiling",
     "run_timeout_seconds",
@@ -29,6 +29,7 @@ REQUIRED_CONFIG_KEYS = {
     "max_url_length_bytes",
     "max_discovered_urls",
     "max_agent_tasks_in_flight_per_run",
+    "max_discovery_fetches_in_flight",
     "page_navigation_timeout_seconds",
     "http_probe_timeout_seconds",
     "max_dom_chars",
@@ -37,6 +38,8 @@ REQUIRED_CONFIG_KEYS = {
     "denied_target_domains",
     "denied_path_prefixes",
     "tracking_query_parameters",
+    "non_document_url_extensions",
+    "non_document_query_parameters",
     "secret_mask_patterns",
     "psi_enabled",
     "performance_thresholds",
@@ -76,3 +79,13 @@ def read_float(env: Mapping[str, str], name: str, fallback: object) -> float:
         return float(raw_value)
     except ValueError as exc:
         raise ValidationError(f"{name} must be a number") from exc
+
+
+def read_bool(env: Mapping[str, str], name: str, fallback: object) -> bool:
+    """Read a boolean setting with a clear validation failure."""
+    raw_value = str(env.get(name, fallback)).strip().lower()
+    if raw_value in {"1", "true", "yes"}:
+        return True
+    if raw_value in {"0", "false", "no"}:
+        return False
+    raise ValidationError(f"{name} must be a boolean")

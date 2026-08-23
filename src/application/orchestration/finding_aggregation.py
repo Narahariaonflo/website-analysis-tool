@@ -6,7 +6,6 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
 
-from application.agents.contracts import AgentResult
 from domain.entities.analysis_run import Finding
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import Severity
@@ -28,6 +27,7 @@ class AggregationResult:
     findings: Tuple[Finding, ...]
     limitations: Tuple[str, ...]
     agent_failures: Tuple[str, ...]
+    affected_urls: Dict[str, Tuple[str, ...]]
 
 
 class FindingAggregationService:
@@ -36,7 +36,7 @@ class FindingAggregationService:
     def aggregate(self, results: Sequence[AgentResult]) -> AggregationResult:
         """Merge agent outputs into a ranked, evidence-backed finding set."""
         merged: "OrderedDict[str, Finding]" = OrderedDict()
-        occurrences: Dict[str, int] = {}
+        urls_by_fingerprint: Dict[str, List[str]] = {}
         limitations: List[str] = []
         failures: List[str] = []
 
@@ -50,9 +50,29 @@ class FindingAggregationService:
                 if not finding.evidence:
                     raise ValidationError("evidence-free findings cannot be aggregated")
                 key = finding.fingerprint
-                occurrences[key] = occurrences.get(key, 0) + 1
+                urls_by_fingerprint.setdefault(key, [])
                 if key not in merged:
                     merged[key] = finding
+                else:
+                    existing = merged[key]
+                    known = {item.page_url for item in existing.evidence}
+                    extra = [
+                        item for item in finding.evidence if item.page_url not in known
+                    ]
+                    if extra:
+                        merged[key] = Finding(
+                            finding_id=existing.finding_id,
+                            category=existing.category,
+                            severity=existing.severity,
+                            title=existing.title,
+                            description=existing.description,
+                            fingerprint=existing.fingerprint,
+                            evidence=list(existing.evidence) + extra,
+                            confidence=existing.confidence,
+                        )
+                for item in finding.evidence:
+                    if item.page_url not in urls_by_fingerprint[key]:
+                        urls_by_fingerprint[key].append(item.page_url)
 
         ranked = sorted(
             merged.values(),
@@ -67,4 +87,7 @@ class FindingAggregationService:
             findings=tuple(ranked),
             limitations=tuple(sorted(set(limitations))),
             agent_failures=tuple(sorted(set(failures))),
+            affected_urls={
+                key: tuple(urls_by_fingerprint[key]) for key in urls_by_fingerprint
+            },
         )

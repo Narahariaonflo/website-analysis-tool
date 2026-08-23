@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Tuple
+from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
 from application.agents.contracts import AgentResult, AgentTask
 from application.agents.finding_factory import make_finding
 from domain.value_objects.enums import AgentTaskStatus, EvidenceKind, Severity
 from ports.outbound.link_check import LinkCheckPort
+from ports.outbound.logger import StructuredLoggerPort
 
 
 class BrokenLinkAgentService:
     """Check discovered links under external-link preference controls."""
 
-    def __init__(self, link_check: LinkCheckPort) -> None:
-        """Store the link checker dependency."""
+    def __init__(
+        self,
+        link_check: LinkCheckPort,
+        logger: Optional[StructuredLoggerPort] = None,
+    ) -> None:
+        """Store the link checker and optional stats logger."""
         self._link_check = link_check
+        self._logger = logger
 
     def execute(self, task: AgentTask) -> AgentResult:
         """Return broken/redirect findings for in-scope links."""
@@ -65,6 +71,7 @@ class BrokenLinkAgentService:
                         signal="redirect_chain",
                     ),
                 )
+        self._log_cache_stats(task)
         return AgentResult(
             task_id=task.task_id,
             run_id=task.run_id,
@@ -75,6 +82,25 @@ class BrokenLinkAgentService:
             warnings=tuple(sorted(set(warnings))),
             started_at=started,
             finished_at=datetime.now(timezone.utc),
+        )
+
+    def _log_cache_stats(self, task: AgentTask) -> None:
+        """Emit cumulative hit/miss counts when the checker exposes them."""
+        if self._logger is None:
+            return
+        snapshot = getattr(self._link_check, "snapshot", None)
+        if not callable(snapshot):
+            return
+        hits, misses = snapshot()
+        self._logger.info(
+            "broken_link.cache_stats",
+            {
+                "tenant_id": task.tenant_id,
+                "scan_run_id": task.run_id,
+                "page_url": task.page_target.url,
+                "cache_hits": hits,
+                "cache_misses": misses,
+            },
         )
 
     @staticmethod

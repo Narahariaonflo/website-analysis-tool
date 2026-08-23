@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Deque, FrozenSet, Mapping, Sequence, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
 from domain.entities.analysis_run import PageTarget
 from domain.value_objects.operational import CoverageStats
 from domain.value_objects.scan import ScanPreferences
@@ -32,12 +33,14 @@ class CrawlPlannerService:
         max_discovered_urls: int,
         denied_path_prefixes: FrozenSet[str],
         tracking_query_parameters: FrozenSet[str],
+        candidate_sanitizer: CandidateUrlSanitizer,
     ) -> None:
         """Store injected safety policy and crawl configuration."""
         self._target_policy = target_policy
         self._max_discovered_urls = max_discovered_urls
         self._denied_path_prefixes = denied_path_prefixes
         self._tracking_query_parameters = tracking_query_parameters
+        self._candidate_sanitizer = candidate_sanitizer
 
     def build_queue(
         self,
@@ -58,7 +61,19 @@ class CrawlPlannerService:
 
         while pending and len(seen) < self._max_discovered_urls:
             raw_url, depth, source_url, robots_allowed = pending.popleft()
-            normalized = self.normalize_url(raw_url)
+            is_seed = not source_url
+            try:
+                normalized = self.normalize_url(raw_url)
+            except ValueError:
+                continue
+            if normalized in seen:
+                continue
+            skip_reason = self._candidate_sanitizer.skip_reason(
+                normalized,
+                is_seed=is_seed,
+            )
+            if skip_reason is not None:
+                continue
             if normalized in seen:
                 continue
             seen.add(normalized)

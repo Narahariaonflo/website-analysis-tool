@@ -12,7 +12,8 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
-.cursor/
+.cursor/*
+!.cursor/project-memory.md
 *.sqlite3
 .DS_Store
 Thumbs.db

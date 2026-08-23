@@ -18,9 +18,15 @@ class MappingLighthouseAdapter(LighthousePort):
         }
 
     def run_audit(self, url: str) -> LighthouseAuditResult:
-        """Return normalized metrics for the requested URL."""
+        """Return normalized metrics for the requested URL or path token."""
+        metrics = dict(self._metrics_by_url.get(url, {}))
+        if not metrics:
+            for token, values in self._metrics_by_url.items():
+                if token and token in url:
+                    metrics = dict(values)
+                    break
         return LighthouseAuditResult(
             page_url=url,
-            metrics=self._metrics_by_url.get(url, {}),
+            metrics=metrics,
             artifact_ref=f"memory://lighthouse/{url}",
         )

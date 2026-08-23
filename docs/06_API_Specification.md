@@ -92,7 +92,7 @@ Cancellation, run listing/deletion, and raw artifacts are not defined for MVP.
 |---|---|---|
 | `target_url` | Yes | Absolute HTTP(S); policy validation occurs before any fetch |
 | `scan_preferences` | No | Omitted properties use approved server config |
-| `max_pages` | No | Positive integer within guardrail |
+| `max_pages` | No | Positive integer at most `PAGE_ANALYSIS_BATCH_SIZE`. Omitted or null means auto: after discovery, scan `min(eligible pages, PAGE_ANALYSIS_BATCH_SIZE)`. Never default to `1` or to the standard-profile default of `10`. |
 | `max_depth` | No | Non-negative integer within guardrail |
 | `device_profile` | No | Enumeration value |
 | `enabled_agents` | No | Unique non-empty supported subset |
@@ -111,7 +111,9 @@ Cancellation, run listing/deletion, and raw artifacts are not defined for MVP.
 }
 ```
 
-The response returns effective preferences. Acceptance does not imply target approval or scan success.
+The response returns effective preferences. When `max_pages` was omitted, `applied_preferences.max_pages` is `PAGE_ANALYSIS_BATCH_SIZE` until planning finishes; `GET` status `progress.pages_planned` is the actual queued count. Acceptance does not imply target approval or scan success.
+
+Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTIAL`, `FAILED`) or until `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS` elapses. A shorter client deadline is not a server timeout.
 
 ---
 
@@ -186,9 +188,21 @@ Available only for `COMPLETED` or `PARTIAL`.
 }
 ```
 
+The implemented JSON preview groups findings by agent. Each item includes:
+
+| Field | Meaning |
+|---|---|
+| `title` | Finding title |
+| `severity` | Enumeration |
+| `description` | Impact in operator language |
+| `fingerprint` | Dedup key |
+| `page_url` | Affected page |
+| `location` | Element hint or snippet (selector, landmark). Not a repository path. |
+| `evidence_summary` | Sanitized evidence summary |
+
 Rules:
 
-1. Every finding includes sanitized evidence.
+1. Every finding includes sanitized evidence. Location is HTML/DOM guidance for a public site, never a Git file/line.
 2. `confidence` is `0.0`–`1.0`; `health_score` is integer `0`–`100`.
 3. Health-score logic is outside this API specification.
 4. `PARTIAL` reports include limitations/errors explaining incomplete coverage.

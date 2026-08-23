@@ -5,16 +5,22 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 from typing import Dict, List, Optional, Union
+from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.requests import Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+_UI_ASSETS = Path(__file__).resolve().parent.parent / "ui" / "assets"
+
+from adapters.inbound.api.health import register_operational_routes
 from adapters.inbound.ui.home_page import render_home_page
 from application.dto.analysis import StartAnalysisRequest
 from bootstrap.container import Container
+from config.environment import LOCAL_ENVIRONMENTS
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import AgentKind, DeviceProfile, ReportFormat
 
@@ -44,6 +50,8 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
     """Build the FastAPI app with DI-backed handlers."""
     app = FastAPI(title="AI Website Health Orchestrator")
     dependencies = container or Container.build()
+    register_operational_routes(app, dependencies)
+    app.mount("/ui", StaticFiles(directory=_UI_ASSETS), name="ui_assets")
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(
@@ -65,7 +73,11 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def home() -> str:
         """Return the minimal report-preview UI."""
-        return render_home_page()
+        timeout = (
+            dependencies.settings.run_timeout_seconds
+            + dependencies.settings.page_navigation_timeout_seconds
+        )
+        return render_home_page(poll_timeout_seconds=timeout)
 
     @app.post("/api/v1/analysis-runs", status_code=202, response_model=None)
     def create_run(
@@ -79,7 +91,11 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                 StartAnalysisRequest(
                     tenant_id=dependencies.settings.development_tenant_id,
                     target_url=payload.target_url,
-                    max_pages=preferences.max_pages or dependencies.settings.max_pages,
+                    max_pages=(
+                        preferences.max_pages
+                        if preferences.max_pages is not None
+                        else dependencies.settings.page_analysis_batch_size
+                    ),
                     max_depth=(
                         preferences.max_depth
                         if preferences.max_depth is not None
@@ -99,15 +115,17 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                 ),
             )
         except ValidationError as exc:
+            status = 429 if str(exc) == "global queue is full" else 400
             return JSONResponse(
-                status_code=400,
+                status_code=status,
                 content={"error": {"code": "VALIDATION_ERROR", "message": str(exc)}},
             )
-        background_tasks.add_task(
-            dependencies.process_analysis_run.execute,
-            dependencies.settings.development_tenant_id,
-            run.run_id,
-        )
+        if dependencies.settings.runtime_environment in LOCAL_ENVIRONMENTS:
+            background_tasks.add_task(
+                dependencies.process_analysis_run.execute,
+                dependencies.settings.development_tenant_id,
+                run.run_id,
+            )
         return {
             "run_id": run.run_id,
             "state": run.state.value,
@@ -175,6 +193,9 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                     "severity": finding.severity.value,
                     "description": finding.description,
                     "fingerprint": finding.fingerprint,
+                    "page_url": finding.evidence[0].page_url,
+                    "location": finding.location,
+                    "evidence_summary": finding.evidence[0].summary,
                 },
             )
         return {
@@ -196,7 +217,7 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
     def download_report(
         run_id: str,
         report_format: ReportFormat,
-    ) -> Union[FileResponse, JSONResponse]:
+    ) -> Union[Response, JSONResponse]:
         """Download an immutable HTML or Markdown report artifact."""
         run = dependencies.repository.get_run(
             dependencies.settings.development_tenant_id,
@@ -216,14 +237,26 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                 status_code=404,
                 content={"error": {"code": "REPORT_NOT_FOUND", "message": "report missing"}},
             )
-        path = Path(artifact.storage_ref)
-        if not path.exists():
+        try:
+            body = dependencies.artifact_store.read_reference(artifact.storage_ref)
+        except ValidationError:
             return JSONResponse(
                 status_code=404,
                 content={"error": {"code": "REPORT_NOT_FOUND", "message": "report missing"}},
             )
         media = "text/html" if report_format is ReportFormat.HTML else "text/markdown"
-        return FileResponse(path, media_type=media, filename=path.name)
+        host = urlparse(run.target_url.value).netloc.replace(":", "-").replace(".", "-")
+        stamp = run.updated_at.strftime("%Y%m%d%H%M%S")
+        extension = "html" if report_format is ReportFormat.HTML else "md"
+        filename = f"website-health-report_{host}_{stamp}.{extension}"
+        return Response(
+            content=body,
+            media_type=media,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "ETag": artifact.checksum,
+            },
+        )
 
     return app
 

@@ -7,7 +7,7 @@ from domain.value_objects.enums import RunState
 
 
 _ALLOWED_TRANSITIONS: dict[RunState, frozenset[RunState]] = {
-    RunState.ACCEPTED: frozenset({RunState.VALIDATING}),
+    RunState.ACCEPTED: frozenset({RunState.VALIDATING, RunState.FAILED}),
     RunState.VALIDATING: frozenset({RunState.PLANNING, RunState.FAILED}),
     RunState.PLANNING: frozenset({RunState.RUNNING, RunState.FAILED}),
     RunState.RUNNING: frozenset({RunState.AGGREGATING, RunState.FAILED}),

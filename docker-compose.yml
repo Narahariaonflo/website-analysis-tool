@@ -1,3 +1,16 @@
+x-orca-environment: &orca-environment
+  RUNTIME_ENVIRONMENT: docker
+  DEVELOPMENT_TENANT_ID: ${DEVELOPMENT_TENANT_ID:-local-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-orca}:${POSTGRES_PASSWORD:-orca_local_dev_only}@postgres:5432/${POSTGRES_DB:-orca}
+  S3_BUCKET: ${S3_BUCKET:-orca-artifacts}
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-orca_minio}
+  S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-orca_minio_dev_only}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  API_HOST: 0.0.0.0
+  API_PORT: "8000"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -28,6 +41,7 @@ services:
       - "${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - orca_minio_data:/data
+
   minio-init:
     image: minio/mc:latest
     container_name: orca-minio-init
@@ -49,6 +63,72 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-orca_minio_dev_only}
       S3_BUCKET: ${S3_BUCKET:-orca-artifacts}
     restart: "no"
+
+  migrate:
+    build: .
+    container_name: orca-migrate
+    environment:
+      <<: *orca-environment
+    command: ["python", "-m", "adapters.inbound.runtime", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    container_name: orca-api
+    environment:
+      <<: *orca-environment
+    command: ["python", "-m", "adapters.inbound.runtime", "api", "--reload"]
+    volumes:
+      - ./src:/app/src
+      - ./config:/app/config
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  dispatcher:
+    build: .
+    container_name: orca-dispatcher
+    environment:
+      <<: *orca-environment
+      BROWSER_LAUNCH_ARGS: --disable-dev-shm-usage,--no-sandbox
+    shm_size: "1gb"
+    command:
+      [
+        "python",
+        "-m",
+        "adapters.inbound.runtime",
+        "dispatcher",
+        "--poll-seconds",
+        "2",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   orca_postgres_data:

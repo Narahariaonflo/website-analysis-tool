@@ -1,226 +1,105 @@
-"""Minimal UI HTML."""
+"""MVP operator UI: website health inspection sheet."""
+
+from __future__ import annotations
 
 
-def render_home_page() -> str:
-    """Return the MVP landing page."""
-    return """
-    <html>
-      <head>
-        <title>ORCA MVP</title>
-        <style>
-          body {
-            font-family: Arial, sans-serif;
-            max-width: 900px;
-            margin: 40px auto;
-            padding: 0 20px;
-          }
+def render_home_page(poll_timeout_seconds: int = 930) -> str:
+    """Return the scan-intake and report-preview page."""
+    timeout = max(int(poll_timeout_seconds), 1)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ORCA — Website health report</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Besley:ital,wght@0,500;0,700;1,500&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap"
+      rel="stylesheet"
+    >
+    <link rel="stylesheet" href="/ui/home.css">
+  </head>
+  <body data-poll-timeout-seconds="{timeout}">
+    <a class="skip" href="#intake">Skip to intake</a>
 
-          input {
-            width: 400px;
-            padding: 6px;
-            margin: 4px 0;
-          }
+    <header class="masthead">
+      <p class="wordmark">ORCA</p>
+      <p class="form-id">Form 01 · Read-only inspection</p>
+    </header>
 
-          button {
-            padding: 8px 16px;
-            cursor: pointer;
-            margin-top: 8px;
-          }
+    <main class="sheet">
+      <h1>Website health report</h1>
+      <p class="lede">
+        Submit a public URL. ORCA inspects SEO, performance, security,
+        accessibility, links, HTML, latency, and console health — then
+        ranks what to fix. Nothing on the target is changed.
+      </p>
 
-          #output {
-            margin-top: 20px;
-            padding: 15px;
-            background: #f5f5f5;
-            white-space: pre-wrap;
-          }
+      <form id="intake" class="intake">
+        <div class="field field-url">
+          <label for="target_url">Subject URL</label>
+          <input
+            id="target_url"
+            name="target_url"
+            type="url"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="https://example.com"
+            required
+          >
+        </div>
 
-          .status {
-            margin-top: 15px;
-            font-weight: bold;
-          }
-        </style>
-      </head>
+        <button type="submit" id="submit-button" class="inspect">
+          Inspect site
+        </button>
 
-      <body>
-        <h1>AI Website Health Orchestrator</h1>
+        <details class="limits">
+          <summary>Scan limits</summary>
+          <div class="limit-grid">
+            <div class="field">
+              <label for="max_pages">Maximum pages</label>
+              <input
+                id="max_pages"
+                name="max_pages"
+                type="number"
+                min="1"
+                placeholder="Auto from site (up to ceiling)"
+              >
+            </div>
+            <div class="field">
+              <label for="max_depth">Maximum crawl depth</label>
+              <input
+                id="max_depth"
+                name="max_depth"
+                type="number"
+                value="1"
+                min="0"
+                required
+              >
+            </div>
+          </div>
+        </details>
+      </form>
 
-        <form id="scan-form">
-          <label>
-            URL
-            <input
-              name="target_url"
-              type="url"
-              value="https://www.onflotech.com/"
-              required
-            />
-          </label>
-          <br>
+      <p id="status" class="status" role="status" aria-live="polite">
+        Waiting for a subject URL.
+      </p>
 
-          <label>
-            Max pages
-            <input
-              name="max_pages"
-              type="number"
-              value="1"
-              min="1"
-              required
-            />
-          </label>
-          <br>
+      <section id="report" class="report" hidden>
+        <div class="report-head">
+          <h2 id="report-title">Inspection</h2>
+          <p id="report-meta" class="report-meta"></p>
+          <p id="downloads" class="downloads"></p>
+        </div>
+        <p id="narrative" class="narrative"></p>
+        <dl id="census" class="census"></dl>
+        <div id="limitations" class="limitations"></div>
+        <ol id="findings" class="findings"></ol>
+      </section>
+    </main>
 
-          <label>
-            Max depth
-            <input
-              name="max_depth"
-              type="number"
-              value="1"
-              min="0"
-              required
-            />
-          </label>
-          <br>
-
-          <button type="submit" id="submit-button">
-            Create run
-          </button>
-        </form>
-
-        <div id="status" class="status"></div>
-        <pre id="output"></pre>
-
-        <script>
-          const form = document.getElementById("scan-form");
-          const output = document.getElementById("output");
-          const status = document.getElementById("status");
-          const submitButton = document.getElementById("submit-button");
-
-          async function getJson(url, options = {}) {
-            const response = await fetch(url, options);
-
-            let data;
-
-            try {
-              data = await response.json();
-            } catch {
-              data = {
-                error: {
-                  message: "Server returned a non-JSON response"
-                }
-              };
-            }
-
-            if (!response.ok) {
-              throw new Error(
-                data?.error?.message ||
-                data?.detail ||
-                `Request failed with status ${response.status}`
-              );
-            }
-
-            return data;
-          }
-
-          async function waitForRun(runId) {
-            const maxAttempts = 120;
-
-            for (let attempt = 0; attempt < maxAttempts; attempt++) {
-              const run = await getJson(
-                `/api/v1/analysis-runs/${encodeURIComponent(runId)}`
-              );
-
-              output.textContent = JSON.stringify(run, null, 2);
-
-              if (run.report_ready === true) {
-                return run;
-              }
-
-              if (
-                run.state === "failed" ||
-                run.state === "error"
-              ) {
-                throw new Error(
-                  `Analysis failed. Current state: ${run.state}`
-                );
-              }
-
-              status.textContent =
-                `Analysis running... (${attempt + 1}/${maxAttempts})`;
-
-              await new Promise(resolve => setTimeout(resolve, 2000));
-            }
-
-            throw new Error("Timed out waiting for analysis to finish.");
-          }
-
-          form.addEventListener("submit", async (event) => {
-            event.preventDefault();
-
-            submitButton.disabled = true;
-            status.textContent = "Creating analysis run...";
-            output.textContent = "";
-
-            try {
-              const body = {
-                target_url: form.target_url.value,
-                scan_preferences: {
-                  max_pages: Number(form.max_pages.value),
-                  max_depth: Number(form.max_depth.value)
-                }
-              };
-
-              const created = await getJson(
-                "/api/v1/analysis-runs",
-                {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json"
-                  },
-                  body: JSON.stringify(body)
-                }
-              );
-
-              output.textContent =
-                JSON.stringify(created, null, 2);
-
-              status.textContent =
-                `Run created: ${created.run_id}`;
-
-              const completed = await waitForRun(
-                created.run_id
-              );
-
-              if (completed.links?.report) {
-                const report = await getJson(
-                  completed.links.report
-                );
-
-                output.textContent =
-                  JSON.stringify(report, null, 2);
-
-                status.textContent =
-                  "Analysis completed successfully.";
-              } else {
-                status.textContent =
-                  "Analysis completed, but no report link was returned.";
-              }
-
-            } catch (error) {
-              console.error(error);
-
-              status.textContent = "Request failed.";
-
-              output.textContent = JSON.stringify(
-                {
-                  error: error.message
-                },
-                null,
-                2
-              );
-            } finally {
-              submitButton.disabled = false;
-            }
-          });
-        </script>
-      </body>
-    </html>
-    """
+    <script src="/ui/home.js" defer></script>
+  </body>
+</html>
+"""

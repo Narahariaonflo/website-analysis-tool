@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Mapping, Optional
 
+from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
 from application.agents.contracts import AgentResult, AgentTask, PageEvidenceRef
 from application.orchestration.agent_execution_coordinator import (
     AgentExecutionCoordinator,
@@ -65,6 +66,7 @@ def test_coordinator_isolates_agent_failures() -> None:
             AgentKind.CONSOLE: _boom,
         },
         logger=RecordingLogger(),
+        metrics=InMemoryMetricsAdapter("test"),
         max_in_flight=2,
     )
     preferences = ScanPreferences(
@@ -94,3 +96,42 @@ def test_coordinator_isolates_agent_failures() -> None:
     assert by_agent[AgentKind.SEO].status is AgentTaskStatus.SUCCEEDED
     assert by_agent[AgentKind.CONSOLE].status is AgentTaskStatus.FAILED
     assert by_agent[AgentKind.CONSOLE].failure is not None
+
+
+def test_coordinator_skips_remaining_tasks_after_deadline() -> None:
+    """Expired run deadline must not invoke remaining agent handlers."""
+    calls: list[str] = []
+
+    def _track(task: AgentTask) -> AgentResult:
+        calls.append(task.agent_name.value)
+        return _ok(task)
+
+    coordinator = AgentExecutionCoordinator(
+        agents={
+            AgentKind.SEO: _track,
+            AgentKind.CONSOLE: _track,
+        },
+        logger=RecordingLogger(),
+        metrics=InMemoryMetricsAdapter("test"),
+        max_in_flight=2,
+    )
+    preferences = ScanPreferences(
+        max_pages=1,
+        max_depth=0,
+        enabled_agents=frozenset({AgentKind.SEO, AgentKind.CONSOLE}),
+    )
+    from datetime import datetime, timedelta, timezone
+
+    results = asyncio.run(
+        coordinator.execute(
+            tenant_id="tenant-a",
+            run_id="run-a",
+            pages=[PageTarget(url="https://example.com/", depth=0)],
+            preferences=preferences,
+            evidence_by_url={},
+            deadline_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        ),
+    )
+    assert calls == []
+    assert {result.status for result in results} == {AgentTaskStatus.SKIPPED}
+    assert all("RUN_TIMEOUT" in result.warnings for result in results)

@@ -105,6 +105,49 @@ def test_dns_failure_and_invalid_answer_fail_closed() -> None:
     assert empty.code == "DNS_RESOLUTION_FAILED"
 
 
+def test_loopback_literal_is_denied_by_default() -> None:
+    """Loopback targets remain denied unless explicitly enabled for local fixtures."""
+    resolver = FakeResolver({"127.0.0.1": ("127.0.0.1",)})
+
+    decision = make_policy(resolver).evaluate("http://127.0.0.1:8765/healthy/")
+
+    assert decision.allowed is False
+    assert decision.code == "PORT_NOT_ALLOWED"
+
+
+def test_loopback_literal_can_be_enabled_for_local_fixtures() -> None:
+    """Literal 127.0.0.1 with loopback answers is allowed only when enabled."""
+    resolver = FakeResolver({"127.0.0.1": ("127.0.0.1",)})
+    policy = TargetPolicyService(
+        resolver=resolver,
+        allowed_ports=frozenset({80, 443}),
+        denied_domains=frozenset(),
+        max_url_length_bytes=200,
+        allow_loopback_targets=True,
+    )
+
+    decision = policy.evaluate("http://127.0.0.1:8765/healthy/")
+
+    assert decision.allowed is True
+    assert decision.approved_addresses == ("127.0.0.1",)
+
+
+def test_loopback_mode_does_not_allow_other_private_addresses() -> None:
+    """Enabling fixture loopback must not weaken SSRF checks for other hosts."""
+    policy = TargetPolicyService(
+        resolver=FakeResolver({"example.com": ("10.0.0.1",)}),
+        allowed_ports=frozenset({80, 443}),
+        denied_domains=frozenset(),
+        max_url_length_bytes=200,
+        allow_loopback_targets=True,
+    )
+
+    decision = policy.evaluate("https://example.com")
+
+    assert decision.allowed is False
+    assert decision.code == "NON_PUBLIC_ADDRESS"
+
+
 def test_invalid_internationalized_hostname_fails_closed() -> None:
     """Hostname canonicalization errors never reach DNS."""
     resolver = FakeResolver({})

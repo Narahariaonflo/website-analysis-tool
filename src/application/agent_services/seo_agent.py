@@ -36,6 +36,7 @@ class SeoAgentService:
                     summary="No <title> element was found in the DOM snapshot.",
                     kind=EvidenceKind.DOM,
                     signal="missing_title",
+                    location="title",
                 ),
             )
         if not _CANONICAL_RE.search(evidence.dom_summary):
@@ -49,6 +50,7 @@ class SeoAgentService:
                     summary="No rel=canonical link was found in the DOM snapshot.",
                     kind=EvidenceKind.DOM,
                     signal="missing_canonical",
+                    location='link[rel="canonical"]',
                 ),
             )
         return AgentResult(

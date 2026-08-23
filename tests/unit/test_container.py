@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pytest import MonkeyPatch
 
-from bootstrap.container import Container
+from bootstrap.container import Container, _browser_launch_args
 
 
 def test_container_builds_from_configuration(
@@ -26,3 +26,24 @@ def test_container_builds_from_configuration(
     assert container.agent_execution_coordinator is not None
     assert container.process_analysis_run is not None
     assert container.repository is not None
+    assert container.metrics is not None
+    assert container.logger is not None
+    assert container.artifact_store is not None
+    assert container.dispatch_queued_runs is not None
+    assert container.run_scan_worker is not None
+    assert container.expire_retained_data is not None
+
+
+def test_browser_launch_args_parse_comma_separated(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Docker Chromium flags come from BROWSER_LAUNCH_ARGS."""
+    monkeypatch.setenv(
+        "BROWSER_LAUNCH_ARGS",
+        "--disable-dev-shm-usage,--no-sandbox",
+    )
+    assert _browser_launch_args() == (
+        "--disable-dev-shm-usage",
+        "--no-sandbox",
+    )
+

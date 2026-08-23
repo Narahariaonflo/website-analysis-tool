@@ -7,97 +7,26 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
+from domain.entities.scan_records import (
+    Evidence,
+    Finding,
+    PageTarget,
+    ReportArtifact,
+)
 from domain.exceptions.errors import ValidationError
 from domain.services.state_machine import validate_transition
-from domain.value_objects.enums import (
-    AgentKind,
-    DeviceProfile,
-    EvidenceKind,
-    PageEligibilityStatus,
-    ReportFormat,
-    RunState,
-    Severity,
-)
+from domain.value_objects.enums import ReportFormat, RunState
 from domain.value_objects.operational import CoverageStats
 from domain.value_objects.scan import ScanPreferences, TargetUrl
+from domain.value_objects.work_lease import WorkLease
 
-
-@dataclass(frozen=True)
-class Evidence:
-    """Evidence attached to a finding."""
-
-    evidence_id: str
-    kind: EvidenceKind
-    page_url: str
-    summary: str
-    artifact_ref: Optional[str] = None
-
-    def __post_init__(self) -> None:
-        """Require evidence identity, location, and a non-empty safe summary."""
-        if not self.evidence_id.strip():
-            raise ValidationError("evidence_id must not be empty")
-        TargetUrl(self.page_url)
-        if not self.summary.strip():
-            raise ValidationError("evidence summary must not be empty")
-
-
-@dataclass(frozen=True)
-class Finding:
-    """Normalized website issue."""
-
-    finding_id: str
-    category: str
-    severity: Severity
-    title: str
-    description: str
-    fingerprint: str
-    evidence: list[Evidence]
-    confidence: float = 1.0
-
-    def __post_init__(self) -> None:
-        """Enforce evidence-first findings."""
-        if not self.evidence:
-            raise ValidationError("findings must contain evidence")
-        if not self.fingerprint.strip():
-            raise ValidationError("finding fingerprint must not be empty")
-        if not 0.0 <= self.confidence <= 1.0:
-            raise ValidationError("finding confidence must be between 0.0 and 1.0")
-
-
-@dataclass(frozen=True)
-class PageTarget:
-    """Page queued for analysis."""
-
-    url: str
-    depth: int
-    source_url: Optional[str] = None
-    eligibility_status: PageEligibilityStatus = PageEligibilityStatus.ELIGIBLE
-
-    def __post_init__(self) -> None:
-        """Validate page depth and URL."""
-        TargetUrl(self.url)
-        if self.depth < 0:
-            raise ValidationError("page depth must be >= 0")
-
-
-@dataclass(frozen=True)
-class ReportArtifact:
-    """Published HTML or Markdown report."""
-
-    artifact_id: str
-    run_id: str
-    format: ReportFormat
-    storage_ref: str
-    checksum: str
-
-    def __post_init__(self) -> None:
-        """Require complete immutable artifact identity and integrity metadata."""
-        if not self.artifact_id.strip() or not self.run_id.strip():
-            raise ValidationError("report artifact IDs must not be empty")
-        if not self.storage_ref.strip():
-            raise ValidationError("report storage_ref must not be empty")
-        if not self.checksum.strip():
-            raise ValidationError("report checksum must not be empty")
+__all__ = [
+    "AnalysisRun",
+    "Evidence",
+    "Finding",
+    "PageTarget",
+    "ReportArtifact",
+]
 
 
 @dataclass
@@ -117,11 +46,15 @@ class AnalysisRun:
     summary: dict[str, Any] = field(default_factory=dict)
     coverage: CoverageStats = field(default_factory=CoverageStats)
     failure_reason: Optional[str] = None
+    version: int = 1
+    lease: Optional[WorkLease] = None
 
     def __post_init__(self) -> None:
         """Require an authenticated tenant scope for every run."""
         if not self.tenant_id.strip():
             raise ValidationError("tenant_id must not be empty")
+        if self.version < 1:
+            raise ValidationError("run version must be >= 1")
 
     def transition_to(self, state: RunState) -> None:
         """Move the run through an approved lifecycle transition."""
@@ -138,6 +71,7 @@ class AnalysisRun:
         validate_transition(self.state, RunState.FAILED)
         self.failure_reason = reason
         self.state = RunState.FAILED
+        self.lease = None
         self.updated_at = datetime.now(timezone.utc)
 
     def add_pages(self, pages: list[PageTarget]) -> None:
@@ -155,6 +89,34 @@ class AnalysisRun:
         self.artifacts.append(artifact)
         self.updated_at = datetime.now(timezone.utc)
 
+    def assign_lease(
+        self,
+        owner_id: str,
+        expires_at: datetime,
+        attempt: int,
+        application_version: str,
+    ) -> None:
+        """Grant an exclusive processing lease to one worker."""
+        self.lease = WorkLease(
+            owner_id=owner_id,
+            expires_at=expires_at,
+            attempt=attempt,
+            application_version=application_version,
+        )
+        self.updated_at = datetime.now(timezone.utc)
+
+    def extend_lease(self, owner_id: str, expires_at: datetime) -> None:
+        """Heartbeat an owned lease without incrementing the attempt count."""
+        if self.lease is None or self.lease.owner_id != owner_id:
+            raise ValidationError("lease owner mismatch")
+        self.lease = WorkLease(
+            owner_id=owner_id,
+            expires_at=expires_at,
+            attempt=self.lease.attempt,
+            application_version=self.lease.application_version,
+        )
+        self.updated_at = datetime.now(timezone.utc)
+
     def finalize(self) -> None:
         """Close the run as completed or partial."""
         formats = {artifact.format for artifact in self.artifacts}
@@ -164,136 +126,17 @@ class AnalysisRun:
             raise ValidationError("report artifacts must belong to the analysis run")
         target = RunState.PARTIAL if self.failure_reason else RunState.COMPLETED
         self.transition_to(target)
+        self.lease = None
 
     def to_record(self) -> dict[str, Any]:
         """Serialize the run for persistence."""
-        return {
-            "run_id": self.run_id,
-            "tenant_id": self.tenant_id,
-            "target_url": self.target_url.value,
-            "preferences": {
-                "max_pages": self.preferences.max_pages,
-                "max_depth": self.preferences.max_depth,
-                "device_profile": self.preferences.device_profile.value,
-                "enabled_agents": sorted(
-                    agent.value for agent in self.preferences.enabled_agents
-                ),
-                "check_external_links": self.preferences.check_external_links,
-            },
-            "state": self.state.value,
-            "created_at": self.created_at.isoformat(),
-            "updated_at": self.updated_at.isoformat(),
-            "pages": [
-                {
-                    **page.__dict__,
-                    "eligibility_status": page.eligibility_status.value,
-                }
-                for page in self.pages
-            ],
-            "findings": [
-                {
-                    "finding_id": finding.finding_id,
-                    "category": finding.category,
-                    "severity": finding.severity.value,
-                    "title": finding.title,
-                    "description": finding.description,
-                    "fingerprint": finding.fingerprint,
-                    "confidence": finding.confidence,
-                    "evidence": [
-                        {
-                            **evidence.__dict__,
-                            "kind": evidence.kind.value,
-                        }
-                        for evidence in finding.evidence
-                    ],
-                }
-                for finding in self.findings
-            ],
-            "artifacts": [
-                {
-                    **artifact.__dict__,
-                    "format": artifact.format.value,
-                }
-                for artifact in self.artifacts
-            ],
-            "summary": self.summary,
-            "coverage": self.coverage.__dict__,
-            "failure_reason": self.failure_reason,
-        }
+        from domain.entities.analysis_run_record import run_to_record
+
+        return run_to_record(self)
 
     @classmethod
     def from_record(cls, payload: dict[str, Any]) -> "AnalysisRun":
         """Rebuild a run from persisted data."""
-        run = cls(
-            run_id=payload["run_id"],
-            tenant_id=payload["tenant_id"],
-            target_url=TargetUrl(payload["target_url"]),
-            preferences=ScanPreferences(
-                max_pages=payload["preferences"]["max_pages"],
-                max_depth=payload["preferences"]["max_depth"],
-                device_profile=DeviceProfile(
-                    payload["preferences"].get("device_profile", "desktop"),
-                ),
-                enabled_agents=frozenset(
-                    AgentKind(agent)
-                    for agent in payload["preferences"].get(
-                        "enabled_agents",
-                        [agent.value for agent in AgentKind],
-                    )
-                ),
-                check_external_links=payload["preferences"].get(
-                    "check_external_links",
-                    True,
-                ),
-            ),
-            state=RunState(payload["state"]),
-            created_at=datetime.fromisoformat(payload["created_at"]),
-            updated_at=datetime.fromisoformat(
-                payload.get("updated_at", payload["created_at"]),
-            ),
-        )
-        run.pages = [
-            PageTarget(
-                **{
-                    **page,
-                    "eligibility_status": PageEligibilityStatus(
-                        page.get("eligibility_status", PageEligibilityStatus.ELIGIBLE.value),
-                    ),
-                },
-            )
-            for page in payload.get("pages", [])
-        ]
-        run.findings = [
-            Finding(
-                finding_id=finding["finding_id"],
-                category=finding["category"],
-                severity=Severity(finding["severity"]),
-                title=finding["title"],
-                description=finding["description"],
-                fingerprint=finding["fingerprint"],
-                confidence=finding["confidence"],
-                evidence=[
-                    Evidence(
-                        **{
-                            **evidence,
-                            "kind": EvidenceKind(evidence["kind"]),
-                        },
-                    )
-                    for evidence in finding["evidence"]
-                ],
-            )
-            for finding in payload.get("findings", [])
-        ]
-        run.artifacts = [
-            ReportArtifact(
-                **{
-                    **artifact,
-                    "format": ReportFormat(artifact["format"]),
-                },
-            )
-            for artifact in payload.get("artifacts", [])
-        ]
-        run.summary = payload.get("summary", {})
-        run.coverage = CoverageStats(**payload.get("coverage", {}))
-        run.failure_reason = payload.get("failure_reason")
-        return run
+        from domain.entities.analysis_run_record import run_from_record
+
+        return run_from_record(payload)
