@@ -51,8 +51,8 @@ Do not mark Tools/DB complete. Do not start step 8 in this architecture.
 | BFS same-origin, tracking strip, deny paths | Required | Implemented | None | — |
 | Non-document sanitizer | Required | Implemented | None | — |
 | Discovery fetch bound | `MAX_DISCOVERY_FETCHES_IN_FLIGHT` | Implemented | None | — |
-| robots.txt | Default respect | **Missing** | Implement | **6** |
-| Sitemap candidates | Add under page/depth/policy | **Missing** | Implement | **6** |
+| robots.txt | Default respect | Implemented for page selection | Redirect/link-check coverage | **6** |
+| Sitemap candidates | Add under page/depth/policy | Implemented (XML, same-origin) | None | — |
 
 ---
 
@@ -100,8 +100,8 @@ Do not mark Tools/DB complete. Do not start step 8 in this architecture.
 | Lighthouse | Real `LighthousePort` / CLI | Mapping fixture | Incomplete | **6** |
 | axe | Production axe-core | Fixture subset | Incomplete | **6** |
 | LLM | Wired `LlmAssistPort`; fallback remains | `llm=None` | Unwired | **6** |
-| robots.txt | Default on | Missing | Missing | **6** |
-| Sitemap | Candidates under limits | Missing | Missing | **6** |
+| robots.txt | Default on | Page selection | Redirects/link checks open | **6** |
+| Sitemap | Candidates under limits | XML, same-origin | Implemented | — |
 | DOC-08 | Normalized tables + RLS | JSON blob / JSONB payload | Not implemented | **7** |
 
 These must not be closed inside steps 4–5. Each needs its own approved work item inside step 6 or 7.

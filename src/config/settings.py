@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import FrozenSet, Mapping, Optional, Tuple
 
+from config.discovery_settings import CrawlDiscoverySettings
 from config.loading import read_bool, read_config, read_float, read_int
 
 
@@ -75,6 +76,7 @@ class Settings:
     report_retention_days: int
     metadata_retention_days: int
     report_affected_url_sample_size: int
+    crawl_discovery: CrawlDiscoverySettings
 
     @classmethod
     def load(
@@ -305,6 +307,7 @@ class Settings:
                 "REPORT_AFFECTED_URL_SAMPLE_SIZE",
                 config.get("report_affected_url_sample_size", 5),
             ),
+            crawl_discovery=CrawlDiscoverySettings.load(env, config),
         )
         settings.validate()
         return settings

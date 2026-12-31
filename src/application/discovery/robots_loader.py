@@ -1,0 +1,71 @@
+"""Fetch and interpret robots.txt for one seed origin."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Tuple
+from urllib.parse import urlsplit, urlunsplit
+
+from application.discovery import limitations
+from application.discovery.robots_rules import RobotsRules
+from ports.outbound.document_fetch import TARGET_DENIED, DocumentFetchPort
+from ports.outbound.errors import OutboundOperationError
+from ports.outbound.logger import StructuredLoggerPort
+
+
+@dataclass(frozen=True)
+class RobotsOutcome:
+    """Parsed rules, or ``reachable=False`` when they could not be retrieved."""
+
+    rules: RobotsRules = RobotsRules()
+    reachable: bool = True
+    limitations: Tuple[str, ...] = ()
+
+
+class RobotsLoader:
+    """Apply RFC 9309 status handling to the robots.txt response."""
+
+    def __init__(
+        self,
+        fetcher: DocumentFetchPort,
+        user_agent: str,
+        max_bytes: int,
+        logger: StructuredLoggerPort,
+    ) -> None:
+        """Store the fetcher, matching agent, and size limit."""
+        self._fetcher = fetcher
+        self._user_agent = user_agent
+        self._max_bytes = max_bytes
+        self._logger = logger
+
+    def load(self, seed_url: str) -> RobotsOutcome:
+        """Return rules for the seed origin; a 4xx means there are none."""
+        parts = urlsplit(seed_url)
+        url = urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
+        try:
+            # RFC 9309 follows redirects across hosts; Target Policy still applies.
+            document = self._fetcher.fetch(url, self._max_bytes, lambda _target: True)
+        except OutboundOperationError as exc:
+            code = (
+                limitations.ROBOTS_TXT_BLOCKED
+                if exc.code == TARGET_DENIED
+                else limitations.ROBOTS_TXT_UNREACHABLE
+            )
+            self._logger.warning(
+                "crawl.robots_unavailable",
+                {"page_url": url, "reason": exc.code},
+            )
+            return RobotsOutcome(reachable=False, limitations=(code,))
+        if not document.ok:
+            return RobotsOutcome()
+        body = document.body
+        notes: Tuple[str, ...] = ()
+        if document.truncated:
+            # A cut line could turn "Disallow: /private" into "Disallow: /".
+            body = body[: body.rfind(b"\n") + 1]
+            notes = (limitations.ROBOTS_TXT_TRUNCATED,)
+        text = body.decode("utf-8", errors="replace")
+        return RobotsOutcome(
+            rules=RobotsRules.parse(text, self._user_agent),
+            limitations=notes,
+        )

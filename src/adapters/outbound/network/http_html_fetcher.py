@@ -26,11 +26,13 @@ class HttpHtmlFetcher:
         timeout_seconds: int,
         max_bytes: int,
         opener: Optional[Callable[..., object]] = None,
+        user_agent: str = "orca-link-discovery/1.0",
     ) -> None:
         """Store policy, bounds, and a policy-enforcing opener."""
         self._target_policy = target_policy
         self._timeout_seconds = timeout_seconds
         self._max_bytes = max_bytes
+        self._user_agent = user_agent
         self._opener = opener or SafeHttpOpener(
             ConnectionGuard(target_policy),
             DEFAULT_MAX_REDIRECTS,
@@ -41,7 +43,7 @@ class HttpHtmlFetcher:
         decision = self._target_policy.evaluate(url)
         if not decision.allowed:
             return ""
-        request = Request(url, headers={"User-Agent": "orca-link-discovery/1.0"})
+        request = Request(url, headers={"User-Agent": self._user_agent})
         try:
             with self._opener(request, timeout=self._timeout_seconds) as response:
                 payload = response.read(self._max_bytes + 1)

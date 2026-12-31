@@ -39,7 +39,8 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 - Dispatcher image `ai-website-reliability-engineer-dispatcher:latest` (Dockerfile `COPY src`). Step 5 baked in: `close_browser` only in run `finally`; `retry_async_operation`; per-run context semaphore. Heartbeat is lease-column UPDATE only; `save_run` does not overwrite `lease_*` (fix from 2026-08-22).
 - Live agent-task progress: `run.summary.agent_task_progress`. Site-wide `agent_tasks_planned` = pages × enabled agents. Completed/failed/skipped increment per terminal `AgentResult` (not `pages_scanned × agents`). Current-batch fields are separate; overall counters do not reset at batch boundaries. Persist via `save_run` payload only; heartbeat stays lease-column UPDATE.
 - Agent memory file: `.cursor/project-memory.md`. `.gitignore` ignores `.cursor/*` except this file.
-- Fixture axe / mapping Lighthouse / unused LLM / missing robots+sitemap / JSON blob: **gaps**, not architecture complete.
+- Fixture axe / mapping Lighthouse / unused LLM / JSON blob: **gaps**, not architecture complete.
+- robots/sitemap (step 6, first item; `docs/11_Guardrails.md` §3.2): sitemap URLs are depth-1 leaves passed to `build_queue`, NOT discovery children — as children they trip material `MAX_DISCOVERED_URLS_REACHED` (PARTIAL) and add one planning GET per URL. Unreachable robots ⇒ seed only + PARTIAL; disallowed seed ⇒ FAILED. `urllib.robotparser` rejected (no wildcards, first-match). Not robots-checked: redirects, link checks, probes.
 - Playwright capture: one Chromium per run (not per batch). Isolated context+page per capture; `MAX_BROWSER_CONTEXTS_PER_RUN` semaphore. Local API `asyncio.run` per scan — adapter must not reuse `asyncio.Lock` / semaphore / Chromium from a previous loop. Capture retries use `RetryPolicy` + `retry_async_operation` (not an immediate loop). Concurrency stays 2. Adaptive concurrency not implemented.
 
 ## Completed recently
@@ -65,8 +66,8 @@ Target architecture (separate approved work items; not complete):
 - Lighthouse: fixture/incomplete
 - axe: fixture/incomplete
 - LLM: unwired
-- robots.txt: missing
-- sitemap: missing
+- robots.txt: implemented for page selection
+- sitemap: implemented (same-origin XML)
 - DOC-08 normalized schema: not implemented (JSON blob)
 
 Also open: Kubernetes Job API launcher; M24 cost/release validation; UI poll vs multi-tens-of-minutes scans.

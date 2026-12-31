@@ -18,7 +18,7 @@
 
 This document defines enforceable safety, reliability, capacity, and cost boundaries. All values are named validated configuration. Business logic consumes typed policies through dependency injection and contains no numeric or string policy literals.
 
-Scan-shape bindings from `tasks/intended-architecture.md`: omitted `max_pages` uses `MAX_PAGES_CEILING` (100); `PAGE_ANALYSIS_BATCH_SIZE` (20) is processing/persistence slice only, never the site cap; `RUN_TIMEOUT_SECONDS` is per inspection batch; `WEBSITE_RUN_TIMEOUT_SECONDS` is the whole site. `robots.txt` and sitemap remain required and are **currently missing** (step 6). Adaptive concurrency is out of scope until step 8 is separately approved.
+Scan-shape bindings from `tasks/intended-architecture.md`: omitted `max_pages` uses `MAX_PAGES_CEILING` (100); `PAGE_ANALYSIS_BATCH_SIZE` (20) is processing/persistence slice only, never the site cap; `RUN_TIMEOUT_SECONDS` is per inspection batch; `WEBSITE_RUN_TIMEOUT_SECONDS` is the whole site. `robots.txt` and sitemap discovery are implemented (§3.2). Adaptive concurrency is out of scope until step 8 is separately approved.
 
 Guardrails must:
 
@@ -62,6 +62,13 @@ Default increases require Architecture, Security, Product, and Platform approval
 | `MAX_REDIRECTS_PER_NAVIGATION` | 5 | 10 |
 | `MAX_URL_LENGTH_BYTES` | 2,048 | 4,096 |
 | `MAX_QUERY_PARAMETERS` | 25 | 50 |
+| `CRAWLER_USER_AGENT` | `orca-link-discovery/1.0` | `product[/version]` |
+| `ROBOTS_MAX_BYTES` | 512,000 | — |
+| `SITEMAP_MAX_BYTES` | 5,242,880 (also after gzip decompression) | — |
+| `SITEMAP_MAX_DOCUMENTS` | 20 (`0` disables sitemaps) | — |
+| `SITEMAP_MAX_DEPTH` | 2 (index nesting) | — |
+| `SITEMAP_MAX_URLS` | 200 | — |
+| `SITEMAP_TIMEOUT_SECONDS` | 60 (whole sitemap walk) | — |
 
 Rules:
 
@@ -71,8 +78,8 @@ Rules:
 4. Fragments are removed; tracking parameters are removed by configured name list.
 5. Canonical duplicate URLs share one page budget entry.
 6. Non-HTTP(S), logout, delete, admin, account, cart/checkout, and configured path patterns are denied.
-7. `robots.txt` is respected by default; override requires owner authorization and policy approval.
-8. Sitemap discovery may add candidates but cannot bypass depth/page/policy limits.
+7. `robots.txt` is respected when choosing pages to crawl (§3.2). No override is implemented.
+8. Sitemap discovery may add candidates but cannot bypass depth/page/policy limits (§3.2).
 9. External link validation is enabled by default under Target Policy and HTTP-probe budget; a request may disable it only with an explicit report coverage limitation.
 10. Every candidate and redirect passes Target Policy before network access, and policy is applied again at connection time (§3.1).
 11. HTTP link discovery during planning honors `MAX_DISCOVERED_URLS`; the frontier must not be unbounded.
@@ -86,6 +93,7 @@ Rules:
 | Path | Enforcement |
 |---|---|
 | HTML discovery fetch, header probe, link check | Each connection resolves the host once, evaluates Target Policy, and dials the approved address. TLS still verifies the hostname. |
+| `robots.txt` and sitemap fetch | Same pinned, policy-checked connection; every redirect hop is re-evaluated. |
 | Their redirects | Followed by the application: every hop is re-evaluated (scheme, userinfo, port, domain, address). Automatic and non-HTTP(S) handlers are not installed. |
 | Browser capture | Target Policy runs on the page URL before navigation. All page network traffic goes through an in-process loopback proxy that evaluates and pins each HTTP request and `CONNECT` tunnel, including navigation redirects, subresources, frames, popups, and loopback/link-local destinations. WebRTC is restricted from sending non-proxied UDP. |
 
@@ -95,6 +103,30 @@ Rules:
 - `ALLOW_LOOPBACK_TARGETS` (local/test only) still admits the literal host `127.0.0.1` on any port, including as a redirect or subresource destination.
 - The port allowlist applies to browser subresources too, so assets on other ports do not load.
 - A denied capture ends with `TARGET_DENIED`, an over-long chain with `TOO_MANY_REDIRECTS`; neither is retried.
+
+### 3.2 `robots.txt` and sitemaps
+
+Planning reads `/robots.txt` on the seed origin, then sitemaps, before it discovers links. Matching follows RFC 9309: the groups naming the product token of `CRAWLER_USER_AGENT`, else `*`; longest rule wins, `Allow` wins a tie; `*` and `$` are supported.
+
+| `robots.txt` result | Effect |
+|---|---|
+| 2xx | Rules apply. Over `ROBOTS_MAX_BYTES`, only complete lines within the limit are used (`ROBOTS_TXT_TRUNCATED`). |
+| 4xx except 429 | No restrictions, no limitation. |
+| 429, 5xx, network error, timeout, too many redirects | Only the submitted URL is audited; no links or sitemaps are followed (`ROBOTS_TXT_UNREACHABLE`, run `PARTIAL`). RFC 9309 would disallow the submitted URL too; it is audited because the requester named it. |
+| Redirect refused by Target Policy | Same as unreachable (`ROBOTS_TXT_BLOCKED`). |
+| Submitted URL disallowed | Nothing is crawled or captured; the run is `FAILED` (`ROBOTS_TXT_DISALLOWS_SEED`). |
+
+`robots.txt` redirects may leave the origin; Target Policy still applies. Each request is limited to `HTTP_PROBE_TIMEOUT_SECONDS` and `MAX_REDIRECTS_PER_NAVIGATION`, and retried under the shared retry policy.
+
+Sitemaps:
+
+1. Sources are the `Sitemap:` lines and `/sitemap.xml`. A missing `/sitemap.xml` is not reported. XML `urlset` and `sitemapindex` are read, plain or gzip; DTDs are rejected; plain-text and feed sitemaps are not supported.
+2. Sitemap files, their redirects, and listed URLs must share the seed's origin (scheme, host, port). Off-origin entries are dropped without being requested.
+3. A sitemap URL disallowed by `robots.txt` is not fetched.
+4. Listed URLs are deduplicated and pass the same path, extension, and Target Policy rules as links. They are depth-1 leaves that fill only the page slots left after linked pages; planning does not fetch them to find more links. `max_depth=0` skips sitemaps.
+5. Every sitemap limitation is informational and never becomes a finding.
+
+Not covered by `robots.txt` today: redirect destinations during HTML discovery and browser capture, link checks, header probes, and browser subresources. `Crawl-delay` is ignored. Link discovery still requests denied path prefixes (rule 6), which are excluded from the plan.
 
 Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
 

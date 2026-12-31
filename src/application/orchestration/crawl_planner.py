@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, FrozenSet, Mapping, Sequence, Tuple
+from typing import Callable, Deque, FrozenSet, Mapping, Sequence, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from application.discovery.limitations import (
+    ROBOTS_DISALLOWED_URLS_SKIPPED,
+    SITEMAP_LIMIT_REACHED,
+)
 from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
+from application.orchestration.url_origin import url_origin
 from domain.entities.analysis_run import PageTarget
 from domain.value_objects.operational import CoverageStats
 from domain.value_objects.scan import ScanPreferences
@@ -47,20 +52,30 @@ class CrawlPlannerService:
         target_url: str,
         preferences: ScanPreferences,
         discoveries: Mapping[str, Sequence[DiscoveredLink]],
+        robots_allows: Callable[[str], bool] = lambda _url: True,
+        sitemap_urls: Sequence[str] = (),
     ) -> CrawlPlan:
-        """Build a deterministic same-origin breadth-first crawl plan."""
+        """Build a deterministic same-origin breadth-first crawl plan.
+
+        Sitemap URLs are depth-1 leaves considered only once the link queue is
+        empty, so they never displace linked pages.
+        """
         seed = self.normalize_url(target_url)
-        origin = self._origin(seed)
+        origin = url_origin(seed)
         pending: Deque[Tuple[str, int, str, bool]] = deque(
             [(seed, 0, "", True)],
+        )
+        listed: Deque[Tuple[str, int, str, bool]] = deque(
+            (url, 1, seed, True)
+            for url in (sitemap_urls if preferences.max_depth > 0 else ())
         )
         seen: set[str] = set()
         pages: list[PageTarget] = []
         eligible = 0
         limitations: set[str] = set()
 
-        while pending and len(seen) < self._max_discovered_urls:
-            raw_url, depth, source_url, robots_allowed = pending.popleft()
+        while (pending or listed) and len(seen) < self._max_discovered_urls:
+            raw_url, depth, source_url, robots_allowed = (pending or listed).popleft()
             is_seed = not source_url
             try:
                 normalized = self.normalize_url(raw_url)
@@ -78,6 +93,9 @@ class CrawlPlannerService:
                 continue
             seen.add(normalized)
             if not self._is_eligible(normalized, origin, robots_allowed):
+                continue
+            if not robots_allows(normalized):
+                limitations.add(ROBOTS_DISALLOWED_URLS_SKIPPED)
                 continue
 
             eligible += 1
@@ -100,6 +118,8 @@ class CrawlPlannerService:
 
         if pending:
             limitations.add("MAX_DISCOVERED_URLS_REACHED")
+        if listed:
+            limitations.add(SITEMAP_LIMIT_REACHED)
         coverage = CoverageStats(
             pages_discovered=len(seen),
             pages_eligible=eligible,
@@ -120,7 +140,7 @@ class CrawlPlannerService:
     ) -> bool:
         """Apply robots, origin, path, and target-policy constraints."""
         try:
-            candidate_origin = self._origin(url)
+            candidate_origin = url_origin(url)
         except ValueError:
             return False
         if (
@@ -147,15 +167,4 @@ class CrawlPlannerService:
         )
         return urlunsplit(
             (parts.scheme.lower(), parts.netloc.lower(), path, query, ""),
-        )
-
-    @staticmethod
-    def _origin(url: str) -> Tuple[str, str, int]:
-        """Return normalized scheme, hostname, and effective port."""
-        parts = urlsplit(url)
-        scheme = parts.scheme.lower()
-        return (
-            scheme,
-            (parts.hostname or "").lower(),
-            parts.port or (443 if scheme == "https" else 80),
         )

@@ -14,7 +14,10 @@ from application.orchestration.inspection_batch_store import (
     set_progress,
     write_batches,
 )
-from application.reporting.terminal_outcome import TIMEOUT_REASON, apply_terminal_outcome
+from application.reporting.terminal_outcome import (
+    apply_terminal_outcome,
+    no_evidence_reason,
+)
 from application.use_cases.aggregate_inspection_batches import AggregateInspectionBatches
 from application.use_cases.plan_analysis_run import PlanAnalysisRun
 from application.use_cases.process_inspection_batch import ProcessInspectionBatch
@@ -185,13 +188,13 @@ class ProcessAnalysisRun:
             if stored.state == FAILED and not any(
                 item.state == COMPLETED for item in batches
             ):
-                message = (
-                    "timeout during the analysis"
-                    if "RUN_TIMEOUT" in outcome.limitations
-                    else "no usable evidence after unrecoverable collection failure"
-                )
                 self._append_limitation(run, outcome.limitations)
-                run.set_failure(message)
+                run.set_failure(
+                    no_evidence_reason(
+                        run.summary.get("limitations", []),
+                        "RUN_TIMEOUT" in outcome.limitations,
+                    ),
+                )
                 self._repository.save_run(run)
                 self._logger.error(
                     "analysis_run.failed_no_evidence",
@@ -211,10 +214,10 @@ class ProcessAnalysisRun:
         batches = load_batches(run)
         completed = [item for item in batches if item.state == COMPLETED]
         if not completed:
-            message = "no usable evidence after unrecoverable collection failure"
-            if "WEBSITE_RUN_TIMEOUT" in run.summary.get("limitations", []):
-                message = TIMEOUT_REASON
-            run.set_failure(message)
+            limitations = run.summary.get("limitations", [])
+            run.set_failure(
+                no_evidence_reason(limitations, "WEBSITE_RUN_TIMEOUT" in limitations),
+            )
             self._repository.save_run(run)
             self._record_outcome(tenant_id, run_id, "FAILED", started)
             return

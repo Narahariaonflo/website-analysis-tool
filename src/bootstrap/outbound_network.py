@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from adapters.outbound.browser.navigation_guard import NavigationGuard
 from adapters.outbound.network.connection_guard import ConnectionGuard
 from adapters.outbound.network.egress_proxy import EgressProxy
+from adapters.outbound.network.http_document_fetcher import HttpDocumentFetcher
 from adapters.outbound.network.http_html_fetcher import HttpHtmlFetcher
 from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
 from adapters.outbound.network.safe_http import SafeHttpOpener
@@ -24,6 +25,7 @@ class OutboundNetwork:
     header_probe: SimpleHeaderProbeAdapter
     link_check: HttpLinkCheckAdapter
     navigation_guard: NavigationGuard
+    document_fetcher: HttpDocumentFetcher
 
 
 def build_outbound_network(
@@ -40,6 +42,7 @@ def build_outbound_network(
             timeout_seconds=settings.http_probe_timeout_seconds,
             max_bytes=settings.max_html_fetch_bytes,
             opener=following_opener,
+            user_agent=settings.crawl_discovery.user_agent,
         ),
         header_probe=SimpleHeaderProbeAdapter(
             target_policy=target_policy,
@@ -55,6 +58,12 @@ def build_outbound_network(
         navigation_guard=NavigationGuard(
             guard=guard,
             proxy=EgressProxy(guard, settings.page_navigation_timeout_seconds),
+            max_redirects=settings.max_redirects_per_navigation,
+        ),
+        document_fetcher=HttpDocumentFetcher(
+            guard=guard,
+            user_agent=settings.crawl_discovery.user_agent,
+            timeout_seconds=settings.http_probe_timeout_seconds,
             max_redirects=settings.max_redirects_per_navigation,
         ),
     )

@@ -134,3 +134,59 @@ def test_planner_skips_css_fonts_and_ical_without_consuming_page_budget() -> Non
         "https://example.com/contact",
     ]
     assert "https://example.com/theme.css" not in [page.url for page in plan.pages]
+
+
+def test_sitemap_urls_fill_only_the_slots_linked_pages_leave() -> None:
+    """Linked pages of every depth are planned before sitemap-only pages."""
+    seed = "https://example.com/"
+    plan = make_planner().build_queue(
+        seed,
+        ScanPreferences(max_pages=5, max_depth=2),
+        {
+            seed: (DiscoveredLink("https://example.com/a"),),
+            "https://example.com/a": (DiscoveredLink("https://example.com/a/child"),),
+        },
+        sitemap_urls=(
+            "https://example.com/a",
+            "https://example.com/private",
+            "https://example.com/orphan",
+            "https://example.com/hidden",
+            "https://example.com/other",
+            "https://example.com/extra",
+        ),
+        robots_allows=lambda url: not url.endswith("/hidden"),
+    )
+
+    assert [(page.url, page.depth) for page in plan.pages] == [
+        ("https://example.com/", 0),
+        ("https://example.com/a", 1),
+        ("https://example.com/a/child", 2),
+        ("https://example.com/orphan", 1),
+        ("https://example.com/other", 1),
+    ]
+    assert plan.limitations == (
+        "MAX_PAGES_REACHED",
+        "ROBOTS_DISALLOWED_URLS_SKIPPED",
+    )
+
+
+def test_large_sitemap_is_an_informational_ceiling_and_depth_zero_ignores_it() -> None:
+    """A big sitemap must not read as an incomplete crawl."""
+    seed = "https://example.com/"
+    listed = tuple(f"https://example.com/{index}" for index in range(10))
+    capped = make_planner(max_discovered_urls=4).build_queue(
+        seed,
+        ScanPreferences(max_pages=10, max_depth=1),
+        {},
+        sitemap_urls=listed,
+    )
+    seed_only = make_planner().build_queue(
+        seed,
+        ScanPreferences(max_pages=10, max_depth=0),
+        {},
+        sitemap_urls=listed,
+    )
+
+    assert len(capped.pages) == 4
+    assert capped.limitations == ("SITEMAP_LIMIT_REACHED",)
+    assert [page.url for page in seed_only.pages] == [seed]

@@ -161,6 +161,25 @@ Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTI
 
 Target Policy also applies to redirects and browser traffic after acceptance. A refused destination is not contacted and the response schema is unchanged: a page whose capture is refused counts as failed capture, and `limitations` carries `TARGET_DENIED` (or `TOO_MANY_REDIRECTS`) without the refused address. A seed URL that only redirects to a refused destination ends the run as `FAILED`.
 
+Crawl-input limitation codes (`docs/11_Guardrails.md` §3.2):
+
+| Code | Meaning | Terminal effect |
+|---|---|---|
+| `ROBOTS_TXT_DISALLOWS_SEED` | The submitted URL is disallowed | `FAILED`, message `robots.txt disallows the submitted URL` |
+| `ROBOTS_TXT_UNREACHABLE` | `robots.txt` could not be retrieved; only the submitted URL was audited | `PARTIAL` |
+| `ROBOTS_TXT_BLOCKED` | `robots.txt` led to a destination Target Policy refuses; only the submitted URL was audited | `PARTIAL` |
+| `ROBOTS_TXT_TRUNCATED` | Rules beyond the size limit were not read | Informational |
+| `ROBOTS_DISALLOWED_URLS_SKIPPED` | Candidate URLs were not crawled because of `robots.txt` (disallowed or unavailable) | Informational |
+| `SITEMAP_UNAVAILABLE` | A sitemap could not be retrieved | Informational |
+| `SITEMAP_MALFORMED` | A sitemap or listed URL could not be parsed | Informational |
+| `SITEMAP_BLOCKED` | A sitemap led to a destination Target Policy refuses | Informational |
+| `SITEMAP_REDIRECT_REFUSED` | A sitemap redirected off-origin or to a disallowed URL | Informational |
+| `SITEMAP_OFF_DOMAIN_SKIPPED` | Off-origin sitemaps or URLs were ignored | Informational |
+| `SITEMAP_TOO_LARGE` | A sitemap exceeded the size limit | Informational |
+| `SITEMAP_LIMIT_REACHED` | A document, depth, URL, or time ceiling stopped sitemap processing | Informational |
+
+These codes describe audit coverage, never site defects.
+
 Terminal successful/partial responses add `report`, `html_download`, and `markdown_download` links. For `FAILED`, `failure` contains safe `code` and `message`. Messages must not disclose internal network or policy details.
 
 ---
@@ -223,7 +242,7 @@ Rules:
 1. Every finding includes sanitized evidence. JSON preview must not drop evidence rows. Location is HTML/DOM guidance for a public site, never a Git file/line. Human HTML/Markdown summarize affected URLs (count + sample) with the full list in structured details.
 2. `confidence` is `0.0`–`1.0`; `health_score` is integer `0`–`100`.
 3. Health-score logic is outside this API specification.
-4. `PARTIAL` reports include limitations/errors explaining a **material** execution gap (capture failure, incomplete/failed batch, agent failure, or timeout). Informational ceilings (`MAX_PAGES_REACHED`, `MAX_DEPTH_REACHED`) alone do not make the preview `PARTIAL`.
+4. `PARTIAL` reports include limitations/errors explaining a **material** execution gap (capture failure, incomplete/failed batch, agent failure, or timeout). Informational ceilings (`MAX_PAGES_REACHED`, `MAX_DEPTH_REACHED`) and the informational crawl-input codes in §5 alone do not make the preview `PARTIAL`.
 5. Internal paths and provider-native payloads are never exposed.
 6. Grouped findings are available by HLD agent and category.
 

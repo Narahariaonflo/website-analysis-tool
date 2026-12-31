@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from typing import Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Tuple, Union
 
 import pytest
 
@@ -39,8 +39,11 @@ class Site:
     def __init__(self, host: str) -> None:
         """Bind an ephemeral port on `host` and start serving."""
         self.hits: List[str] = []
+        self.gets: List[str] = []
         self.hosts: List[str] = []
-        self.pages: Dict[str, str] = {}
+        self.pages: Dict[str, Union[str, bytes]] = {}
+        self.statuses: Dict[str, int] = {}
+        self.agents: List[str] = []
         self.redirects: Dict[str, str] = {}
         site = self
 
@@ -49,6 +52,7 @@ class Site:
                 pass
 
             def do_GET(self) -> None:
+                site.gets.append(self.path)
                 self._respond(True)
 
             def do_HEAD(self) -> None:
@@ -57,9 +61,12 @@ class Site:
             def _respond(self, include_body: bool) -> None:
                 site.hits.append(self.path)
                 site.hosts.append(self.headers.get("Host", ""))
+                site.agents.append(self.headers.get("User-Agent", ""))
                 location = site.redirects.get(self.path)
-                body = site.pages.get(self.path, "<html>ok</html>").encode()
-                self.send_response(302 if location else 200)
+                page = site.pages.get(self.path, "<html>ok</html>")
+                body = page.encode() if isinstance(page, str) else page
+                status = site.statuses.get(self.path, 200)
+                self.send_response(302 if location else status)
                 if location:
                     self.send_header("Location", location)
                     body = b""

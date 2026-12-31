@@ -173,3 +173,31 @@ def test_redirect_limit_outside_ceiling_fails_startup(
             config_path=path,
         )
 
+
+
+def test_crawl_discovery_defaults_and_overrides() -> None:
+    """Crawler identity and limits come from config with env overrides."""
+    defaults = Settings.load(environ={}).crawl_discovery
+    assert defaults.user_agent == "orca-link-discovery/1.0"
+    assert defaults.sitemap_max_urls == 200
+    overridden = Settings.load(
+        environ={"CRAWLER_USER_AGENT": "audit-bot/3", "SITEMAP_MAX_URLS": "7"},
+    ).crawl_discovery
+    assert (overridden.user_agent, overridden.sitemap_max_urls) == ("audit-bot/3", 7)
+
+
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {"CRAWLER_USER_AGENT": ""},
+        {"CRAWLER_USER_AGENT": "bad agent\r\nX-Injected: 1"},
+        {"ROBOTS_MAX_BYTES": "0"},
+        {"SITEMAP_MAX_BYTES": "0"},
+        {"SITEMAP_MAX_DOCUMENTS": "-1"},
+        {"SITEMAP_TIMEOUT_SECONDS": "0"},
+    ],
+)
+def test_invalid_crawl_discovery_settings_fail_startup(environ) -> None:
+    """Header injection and unusable limits are rejected."""
+    with pytest.raises(ValidationError):
+        Settings.load(environ=environ)

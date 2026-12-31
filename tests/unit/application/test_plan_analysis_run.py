@@ -15,6 +15,7 @@ from application.use_cases.validate_analysis_run import ValidateAnalysisRun
 from domain.entities.analysis_run import AnalysisRun
 from domain.value_objects.operational import BudgetDecision, LimitSnapshot, PolicyDecision
 from ports.outbound.results import DiscoveredLink
+from tests.support.open_site_discovery import OpenSiteDiscovery
 
 
 class FakeRepository:
@@ -150,6 +151,7 @@ def _plan_use_case(
         logger=logger,
         max_discovered_urls=max_discovered_urls,
         page_analysis_batch_size=20,
+        site_discovery=OpenSiteDiscovery(),
     )
 
 
