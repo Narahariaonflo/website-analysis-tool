@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Set, Tuple
 
 from application.discovery.site_discovery import (
     SiteDiscoveryResult,
@@ -59,14 +59,20 @@ class PlanAnalysisRun:
         site = self._site_discovery.discover(
             seed_url,
             include_sitemaps=run.preferences.max_depth > 0,
+            submitted_url=run.target_url.value,
         )
-        discoveries = self._discover(seed_url, run.preferences.max_depth, site)
+        refused: Set[str] = set()
+        discoveries = self._discover(
+            seed_url, run.preferences.max_depth, site, refused
+        )
+        # The seed's own spelling was already judged by site discovery.
+        refused.discard(seed_url)
         discovery_ms = int((time.perf_counter() - started) * 1000)
         plan = self._crawl_planner.build_queue(
             run.target_url.value,
             run.preferences,
             discoveries,
-            site.allows,
+            lambda url: url not in refused and site.allows(url),
             site.sitemap_urls,
         )
         run.add_pages(list(plan.pages))
@@ -94,6 +100,7 @@ class PlanAnalysisRun:
         seed_url: str,
         max_depth: int,
         site: SiteDiscoveryResult,
+        refused: Set[str],
     ) -> Dict[str, Tuple[DiscoveredLink, ...]]:
         """Fetch same-origin neighborhoods needed for bounded planning."""
         if not site.allows(seed_url):
@@ -119,20 +126,14 @@ class PlanAnalysisRun:
                             "error_type": type(result.error).__name__,
                         },
                     )
-                links = tuple(
-                    DiscoveredLink(
-                        url=self._crawl_planner.normalize_url(link.url),
-                        robots_allowed=link.robots_allowed,
-                    )
-                    for link in result.links
-                )
+                links = self._normalize_links(result.links, site, refused)
                 discoveries[page_url] = links
                 if depth >= max_depth:
                     continue
                 for link in links:
                     if link.url in seen or url_origin(link.url) != origin:
                         continue
-                    if not site.allows(link.url):
+                    if link.url in refused or not site.allows(link.url):
                         continue
                     reason = self._candidate_sanitizer.skip_reason(
                         link.url,
@@ -152,3 +153,32 @@ class PlanAnalysisRun:
                     seen.add(link.url)
                     frontier.append((link.url, depth + 1))
         return discoveries
+
+    def _normalize_links(
+        self,
+        links: Tuple[DiscoveredLink, ...],
+        site: SiteDiscoveryResult,
+        refused: Set[str],
+    ) -> Tuple[DiscoveredLink, ...]:
+        """Normalize hrefs, dropping unparseable ones.
+
+        ``refused`` collects URLs whose spelling on the page is disallowed, since
+        normalizing re-orders and re-encodes the query.
+        """
+        normalized: List[DiscoveredLink] = []
+        for link in links:
+            try:
+                url = self._crawl_planner.normalize_url(link.url)
+                url_origin(url)
+            except ValueError:
+                self._logger.warning(
+                    "analysis_run.candidate_skipped",
+                    {"page_url": link.url, "reason": "MALFORMED_URL"},
+                )
+                continue
+            if url != link.url and not site.allows_written(link.url):
+                refused.add(url)
+            normalized.append(
+                DiscoveredLink(url=url, robots_allowed=link.robots_allowed),
+            )
+        return tuple(normalized)

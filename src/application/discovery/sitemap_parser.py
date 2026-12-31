@@ -36,7 +36,8 @@ def parse_sitemap(body: bytes, max_bytes: int) -> SitemapDocument:
     if body.startswith(_GZIP_MAGIC):
         body = _gunzip(body, max_bytes)
     collector = _LocationCollector()
-    parser = expat.ParserCreate(namespace_separator=" ")
+    # No namespace processing: expat would copy the namespace URI into every name.
+    parser = expat.ParserCreate()
     parser.buffer_text = True
     parser.StartElementHandler = collector.start
     parser.EndElementHandler = collector.end
@@ -76,7 +77,7 @@ class _LocationCollector:
         self._buffer: List[str] = []
 
     def start(self, name: str, _attributes: Mapping[str, str]) -> None:
-        local = name.rsplit(" ", 1)[-1]
+        local = name.rsplit(":", 1)[-1]
         if not self._path:
             if local not in _ENTRY_BY_ROOT:
                 raise MalformedSitemapError("root element is not a sitemap")

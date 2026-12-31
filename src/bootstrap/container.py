@@ -209,6 +209,7 @@ class Container:
                 retry_policy,
                 crawl_planner.normalize_url,
                 logger,
+                written_url=crawl_planner.written_url,
             ),
         )
         process_inspection_batch = ProcessInspectionBatch(

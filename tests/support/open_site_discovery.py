@@ -8,6 +8,11 @@ from application.discovery.site_discovery import SiteDiscoveryResult
 class OpenSiteDiscovery:
     """Allow everything and add no sitemap candidates."""
 
-    def discover(self, seed_url: str, include_sitemaps: bool) -> SiteDiscoveryResult:
+    def discover(
+        self,
+        seed_url: str,
+        include_sitemaps: bool,
+        submitted_url: str = "",
+    ) -> SiteDiscoveryResult:
         """Return an unrestricted result."""
         return SiteDiscoveryResult(allows=lambda _url: True)

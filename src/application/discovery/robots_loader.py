@@ -7,7 +7,7 @@ from typing import Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 from application.discovery import limitations
-from application.discovery.robots_rules import RobotsRules
+from application.discovery.robots_rules import DEFAULT_MAX_RULES, RobotsRules
 from ports.outbound.document_fetch import TARGET_DENIED, DocumentFetchPort
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.logger import StructuredLoggerPort
@@ -31,12 +31,14 @@ class RobotsLoader:
         user_agent: str,
         max_bytes: int,
         logger: StructuredLoggerPort,
+        max_rules: int = DEFAULT_MAX_RULES,
     ) -> None:
-        """Store the fetcher, matching agent, and size limit."""
+        """Store the fetcher, matching agent, and size limits."""
         self._fetcher = fetcher
         self._user_agent = user_agent
         self._max_bytes = max_bytes
         self._logger = logger
+        self._max_rules = max_rules
 
     def load(self, seed_url: str) -> RobotsOutcome:
         """Return rules for the seed origin; a 4xx means there are none."""
@@ -59,13 +61,13 @@ class RobotsLoader:
         if not document.ok:
             return RobotsOutcome()
         body = document.body
-        notes: Tuple[str, ...] = ()
         if document.truncated:
             # A cut line could turn "Disallow: /private" into "Disallow: /".
-            body = body[: body.rfind(b"\n") + 1]
-            notes = (limitations.ROBOTS_TXT_TRUNCATED,)
+            body = body[: max(body.rfind(b"\n"), body.rfind(b"\r")) + 1]
         text = body.decode("utf-8", errors="replace")
+        rules = RobotsRules.parse(text, self._user_agent, self._max_rules)
+        cut = document.truncated or rules.truncated
         return RobotsOutcome(
-            rules=RobotsRules.parse(text, self._user_agent),
-            limitations=notes,
+            rules=rules,
+            limitations=(limitations.ROBOTS_TXT_TRUNCATED,) if cut else (),
         )

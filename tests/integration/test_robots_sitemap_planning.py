@@ -10,6 +10,7 @@ from pytest import MonkeyPatch
 
 from application.discovery import limitations
 from tests.acceptance.conftest import build_test_client
+from tests.support.discovery_harness import set_sitemap
 from tests.support.snapshot_browser import SnapshotBrowserAdapter
 from tests.support.ssrf_sites import Site
 
@@ -43,6 +44,7 @@ def _run(
     monkeypatch: MonkeyPatch,
     site: Site,
     max_depth: int = 1,
+    path: str = "/",
 ) -> Tuple[dict, RecordingBrowser]:
     monkeypatch.setenv("RETRY_BASE_DELAY_MS", "1")
     monkeypatch.setenv("RETRY_MAX_DELAY_MS", "1")
@@ -51,7 +53,7 @@ def _run(
     created = client.post(
         "/api/v1/analysis-runs",
         json={
-            "target_url": f"{site.origin}/",
+            "target_url": f"{site.origin}{path}",
             "scan_preferences": {"max_pages": 5, "max_depth": max_depth},
         },
     )
@@ -159,3 +161,76 @@ def test_disallowed_seed_fails_with_a_clear_reason_and_no_capture(
     assert limitations.ROBOTS_TXT_DISALLOWS_SEED in status["limitations"]
     assert browser.urls == []
     assert site.hits == ["/robots.txt"]
+
+
+@pytest.mark.parametrize(
+    ("rule", "written"),
+    [
+        ("/search?q=a/b", "/search?q=a/b"),
+        ("/*?sort=price&page=", "/list?sort=price&page=2"),
+        ("/print?full$", "/print?full"),
+    ],
+)
+@pytest.mark.parametrize("source", ["link", "sitemap", "seed"])
+def test_rules_apply_to_the_url_as_written(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    site: Site,
+    source: str,
+    rule: str,
+    written: str,
+) -> None:
+    """Query re-encoding and re-ordering must not slip past a Disallow."""
+    site.pages["/robots.txt"] = f"User-agent: *\nDisallow: {rule}\n"
+    seed = written if source == "seed" else "/"
+    if source == "link":
+        site.pages["/"] = f'<a href="{written}">a</a>'
+    if source == "sitemap":
+        location = f"{site.origin}{written}".replace("&", "&amp;")
+        set_sitemap(site, "/sitemap.xml", location)
+
+    status, browser = _run(tmp_path, monkeypatch, site, path=seed)
+
+    assert _paths(site, browser) == ([] if source == "seed" else ["/"])
+    expected = (
+        limitations.ROBOTS_TXT_DISALLOWS_SEED
+        if source == "seed"
+        else limitations.ROBOTS_DISALLOWED_URLS_SKIPPED
+    )
+    assert expected in status["limitations"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    ["http://example.com:99999/", "http://example.com:port/", "http://[broken/"],
+)
+def test_malformed_link_does_not_stop_planning(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    site: Site,
+    href: str,
+) -> None:
+    """An unparseable href is dropped and the page's other links survive."""
+    site.statuses["/robots.txt"] = 404
+    site.pages["/"] = f'<a href="{href}">bad</a><a href="/linked">good</a>'
+    monkeypatch.setattr(SnapshotBrowserAdapter, "_links", lambda *_args: ())
+
+    status, browser = _run(tmp_path, monkeypatch, site)
+
+    assert _paths(site, browser) == ["/", "/linked"]
+
+
+@pytest.mark.parametrize("link", ["/list?utm_source=nav", "/list?", "/list#top"])
+def test_rewritten_link_to_an_allowed_url_is_still_crawled(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    site: Site,
+    link: str,
+) -> None:
+    """Stripped tracking parameters and fragments do not count as a query."""
+    site.pages["/robots.txt"] = "User-agent: *\nDisallow: /*?\n"
+    site.pages["/"] = f'<a href="{link}">a</a>'
+
+    status, browser = _run(tmp_path, monkeypatch, site)
+
+    assert _paths(site, browser) == ["/", "/list"]

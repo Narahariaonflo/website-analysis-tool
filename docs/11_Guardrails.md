@@ -64,6 +64,7 @@ Default increases require Architecture, Security, Product, and Platform approval
 | `MAX_QUERY_PARAMETERS` | 25 | 50 |
 | `CRAWLER_USER_AGENT` | `orca-link-discovery/1.0` | `product[/version]` |
 | `ROBOTS_MAX_BYTES` | 512,000 | — |
+| `ROBOTS_MAX_RULES` | 2,000 (distinct rules in the applied group) | — |
 | `SITEMAP_MAX_BYTES` | 5,242,880 (also after gzip decompression) | — |
 | `SITEMAP_MAX_DOCUMENTS` | 20 (`0` disables sitemaps) | — |
 | `SITEMAP_MAX_DEPTH` | 2 (index nesting) | — |
@@ -108,9 +109,11 @@ Rules:
 
 Planning reads `/robots.txt` on the seed origin, then sitemaps, before it discovers links. Matching follows RFC 9309: the groups naming the product token of `CRAWLER_USER_AGENT`, else `*`; longest rule wins, `Allow` wins a tie; `*` and `$` are supported.
 
+A path is matched after dot segments are resolved, and a literal `*` or `$` in it matches `%2A` or `%24`. A URL must be allowed both as planned and as written (tracking parameters removed, query order and encoding kept). When rules apply, a URL whose path and query exceed 8,192 characters is treated as disallowed. Links that cannot be parsed are dropped from planning.
+
 | `robots.txt` result | Effect |
 |---|---|
-| 2xx | Rules apply. Over `ROBOTS_MAX_BYTES`, only complete lines within the limit are used (`ROBOTS_TXT_TRUNCATED`). |
+| 2xx | Rules apply. Over `ROBOTS_MAX_BYTES`, only complete lines within the limit are used. Rules past `ROBOTS_MAX_RULES` are ignored, so paths only they disallow can be crawled. Both report `ROBOTS_TXT_TRUNCATED`. |
 | 4xx except 429 | No restrictions, no limitation. |
 | 429, 5xx, network error, timeout, too many redirects | Only the submitted URL is audited; no links or sitemaps are followed (`ROBOTS_TXT_UNREACHABLE`, run `PARTIAL`). RFC 9309 would disallow the submitted URL too; it is audited because the requester named it. |
 | Redirect refused by Target Policy | Same as unreachable (`ROBOTS_TXT_BLOCKED`). |

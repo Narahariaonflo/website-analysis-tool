@@ -22,8 +22,18 @@ from tests.support.ssrf_sites import loopback_policy
         b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
         b"HTTP/1.1 404 Not Found\r\nX-Slow: ",
         b"HTTP/1.1 ",
+        b"HTTP/1.1 100 Continue\r\n\r\n" * 3 + b"HTTP/1.1 ",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: ",
     ],
-    ids=["headers", "sized-body", "unsized-body", "error-headers", "status-line"],
+    ids=[
+        "headers",
+        "sized-body",
+        "unsized-body",
+        "error-headers",
+        "status-line",
+        "interim-responses",
+        "chunked-trailer",
+    ],
 )
 def test_one_deadline_covers_headers_and_body(prefix: bytes) -> None:
     """A trickling server is cut off, never read as a complete document."""

@@ -75,6 +75,7 @@ class SitemapCollector:
         seed_url: str,
         declared: Sequence[str],
         allows: Callable[[str], bool],
+        allows_written: Callable[[str], bool] = lambda _url: True,
     ) -> SitemapResult:
         """Return page URLs from robots-declared sitemaps and ``/sitemap.xml``."""
         if self._limits.max_documents == 0:
@@ -99,10 +100,13 @@ class SitemapCollector:
         def _enqueue(raw_urls: Sequence[str], depth: int) -> None:
             # Admission is capped so a hostile index cannot grow the queue.
             for raw_url in raw_urls:
+                if self._clock() >= deadline:
+                    notes.add(limitations.SITEMAP_LIMIT_REACHED)
+                    return
                 url = self._same_origin(raw_url, origin, notes)
                 if url is None or url in queued:
                     continue
-                if not allows(url):
+                if not (allows(url) and allows_written(raw_url)):
                     notes.add(limitations.ROBOTS_DISALLOWED_URLS_SKIPPED)
                     continue
                 if len(queued) >= self._limits.max_documents:
@@ -121,7 +125,7 @@ class SitemapCollector:
             if document is None:
                 continue
             if not document.is_index:
-                self._add_pages(document, origin, pages, notes)
+                self._add_pages(document, origin, allows_written, pages, notes)
             elif depth < self._limits.max_depth:
                 _enqueue(document.locations, depth + 1)
             else:
@@ -160,6 +164,7 @@ class SitemapCollector:
         self,
         document: SitemapDocument,
         origin: Tuple[str, str, int],
+        allows_written: Callable[[str], bool],
         pages: Dict[str, None],
         notes: Set[str],
     ) -> None:
@@ -167,6 +172,10 @@ class SitemapCollector:
         for location in document.locations:
             url = self._same_origin(location, origin, notes)
             if url is None or url in pages:
+                continue
+            # Normalizing re-encodes the query, so match the listed spelling too.
+            if url != location and not allows_written(location):
+                notes.add(limitations.ROBOTS_DISALLOWED_URLS_SKIPPED)
                 continue
             if len(pages) >= self._limits.max_urls:
                 notes.add(limitations.SITEMAP_LIMIT_REACHED)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Deque, FrozenSet, Mapping, Sequence, Tuple
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from application.discovery.limitations import (
     ROBOTS_DISALLOWED_URLS_SKIPPED,
@@ -153,6 +153,18 @@ class CrawlPlannerService:
         if any(path.startswith(prefix) for prefix in self._denied_path_prefixes):
             return False
         return self._target_policy.evaluate(url).allowed
+
+    def written_url(self, target_url: str) -> str:
+        """Drop tracking parameters but keep the query's order and encoding."""
+        address = target_url.split("#", 1)[0]
+        base, marker, query = address.partition("?")
+        kept = "&".join(
+            pair
+            for pair in query.split("&")
+            if unquote_plus(pair.partition("=")[0]).lower()
+            not in self._tracking_query_parameters
+        )
+        return f"{base}?{kept}" if marker and kept else base
 
     def normalize_url(self, target_url: str) -> str:
         """Normalize fragments, path, and configured tracking parameters."""

@@ -19,6 +19,7 @@ class CrawlDiscoverySettings:
 
     user_agent: str
     robots_max_bytes: int
+    robots_max_rules: int
     sitemap_max_bytes: int
     sitemap_max_documents: int
     sitemap_max_depth: int
@@ -42,6 +43,7 @@ class CrawlDiscoverySettings:
                 str(config.get("crawler_user_agent", "orca-link-discovery/1.0")),
             ),
             robots_max_bytes=_int("robots_max_bytes", 512_000),
+            robots_max_rules=_int("robots_max_rules", 2_000),
             sitemap_max_bytes=_int("sitemap_max_bytes", 5_242_880),
             sitemap_max_documents=_int("sitemap_max_documents", 20),
             sitemap_max_depth=_int("sitemap_max_depth", 2),
@@ -59,6 +61,7 @@ class CrawlDiscoverySettings:
             )
         for name in (
             "robots_max_bytes",
+            "robots_max_rules",
             "sitemap_max_bytes",
             "sitemap_max_urls",
             "sitemap_timeout_seconds",

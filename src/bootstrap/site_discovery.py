@@ -20,6 +20,7 @@ def build_site_discovery(
     retry_policy: RetryPolicy,
     normalize_url: Callable[[str], str],
     logger: StructuredLoggerPort,
+    written_url: Callable[[str], str] = lambda url: url,
 ) -> SiteDiscoveryService:
     """Wire both readers over one retrying fetcher."""
     retrying = RetryingDocumentFetcher(fetcher, retry_policy)
@@ -29,6 +30,7 @@ def build_site_discovery(
             user_agent=settings.user_agent,
             max_bytes=settings.robots_max_bytes,
             logger=logger,
+            max_rules=settings.robots_max_rules,
         ),
         sitemap_collector=SitemapCollector(
             fetcher=retrying,
@@ -42,4 +44,5 @@ def build_site_discovery(
             normalize_url=normalize_url,
             logger=logger,
         ),
+        written_url=written_url,
     )
