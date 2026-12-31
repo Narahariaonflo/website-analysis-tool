@@ -120,8 +120,11 @@ class AnalysisRun:
     def finalize(self) -> None:
         """Close the run as completed or partial."""
         formats = {artifact.format for artifact in self.artifacts}
-        if formats != {ReportFormat.HTML, ReportFormat.MARKDOWN}:
-            raise ValidationError("completed or partial runs need HTML and Markdown reports")
+        required = {ReportFormat.HTML, ReportFormat.MARKDOWN, ReportFormat.PDF}
+        if formats != required:
+            raise ValidationError(
+                "completed or partial runs need HTML, Markdown, and PDF reports",
+            )
         if any(artifact.run_id != self.run_id for artifact in self.artifacts):
             raise ValidationError("report artifacts must belong to the analysis run")
         target = RunState.PARTIAL if self.failure_reason else RunState.COMPLETED

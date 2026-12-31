@@ -31,6 +31,7 @@ def build_report_preview(run: AnalysisRun, sample_size: int) -> Dict[str, Any]:
             "markdown_download": (
                 f"/api/v1/analysis-runs/{run.run_id}/reports/markdown"
             ),
+            "pdf_download": f"/api/v1/analysis-runs/{run.run_id}/reports/pdf",
         },
     }
 

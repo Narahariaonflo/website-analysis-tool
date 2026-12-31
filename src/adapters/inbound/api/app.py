@@ -183,6 +183,9 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                     "markdown_download": (
                         f"/api/v1/analysis-runs/{run_id}/reports/markdown"
                     ),
+                    "pdf_download": (
+                        f"/api/v1/analysis-runs/{run_id}/reports/pdf"
+                    ),
                 },
             )
         response["links"] = links
@@ -236,10 +239,17 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                 status_code=404,
                 content={"error": {"code": "REPORT_NOT_FOUND", "message": "report missing"}},
             )
-        media = "text/html" if report_format is ReportFormat.HTML else "text/markdown"
+        if report_format is ReportFormat.HTML:
+            media = "text/html; charset=utf-8"
+            extension = "html"
+        elif report_format is ReportFormat.PDF:
+            media = "application/pdf"
+            extension = "pdf"
+        else:
+            media = "text/markdown; charset=utf-8"
+            extension = "md"
         host = urlparse(run.target_url.value).netloc.replace(":", "-").replace(".", "-")
         stamp = run.updated_at.strftime("%Y%m%d%H%M%S")
-        extension = "html" if report_format is ReportFormat.HTML else "md"
         filename = f"website-health-report_{host}_{stamp}.{extension}"
         return Response(
             content=body,

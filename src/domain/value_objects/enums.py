@@ -100,6 +100,7 @@ class ReportFormat(str, Enum):
 
     HTML = "html"
     MARKDOWN = "markdown"
+    PDF = "pdf"
 
 
 class PageEligibilityStatus(str, Enum):
