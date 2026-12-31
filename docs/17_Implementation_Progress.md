@@ -167,8 +167,8 @@ Coordinator: `AgentExecutionCoordinator` with concurrency limits and failure iso
 |---|---|
 | Finding aggregation / scoring | `FindingAggregationService` |
 | Assistive narrative | `AssistiveNarrativeService` with deterministic fallback; **no live LLM provider wired** in container |
-| Report render | HTML + Markdown via `SimpleReportRenderer` |
-| Preview / download API | Report preview + HTML/Markdown download routes |
+| Report render | HTML, Markdown, and PDF via `SimpleReportRenderer` (deterministic audit layout, no LLM) |
+| Preview / download API | Report preview + HTML/Markdown/PDF download routes |
 | Minimal UI | Home page for submit / status / preview / download |
 | Vertical-slice integration | `tests/integration/test_vertical_slice.py` covers submit → process → report |
 

@@ -245,7 +245,7 @@ Available only for `COMPLETED` or `PARTIAL`.
   "coverage": {"pages_planned": 10, "pages_scanned": 8},
   "limitations": ["Two pages timed out after retries."],
   "errors": [],
-  "downloads": {"html": ".../reports/html", "markdown": ".../reports/markdown"}
+  "downloads": {"html": ".../reports/html", "markdown": ".../reports/markdown", "pdf": ".../reports/pdf"}
 }
 ```
 
@@ -299,6 +299,12 @@ Cache-Control: private, no-cache
 ```
 
 Markdown uses `text/markdown; charset=utf-8` and `.md`.
+
+PDF uses `application/pdf` and `.pdf`. PDF is generated from the same HTML layout as the HTML artifact (no LLM).
+
+`format` values: `html`, `markdown`, `pdf`.
+
+Published HTML/Markdown/PDF are structured audit reports: cover metadata, executive summary, overall verdict, website overview, pages inspected, category assessments (severity counts only — no composite health score), themed finding sections when evidence exists, prioritised recommendations, methodology, and limitations. Heuristic judgements are labelled separately from verified or rule-based checks. Screenshots are embedded in HTML when the artifact store can resolve `screenshot_ref`; missing screenshots do not fail rendering.
 
 1. Artifact is immutable for its run/format.
 2. Matching `If-None-Match` returns `304 Not Modified`.
