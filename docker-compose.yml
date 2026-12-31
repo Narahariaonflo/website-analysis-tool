@@ -112,6 +112,8 @@ services:
     environment:
       <<: *orca-environment
       BROWSER_LAUNCH_ARGS: --disable-dev-shm-usage,--no-sandbox
+    # Python as PID 1 never reaps the children Chromium leaves behind.
+    init: true
     shm_size: "1gb"
     command:
       [

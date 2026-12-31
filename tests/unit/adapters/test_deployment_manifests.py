@@ -62,3 +62,12 @@ def test_compose_uses_internal_service_endpoints() -> None:
     assert "shm_size" in compose
     assert "http://localhost:9000" not in compose
     assert "@localhost:5432" not in compose
+
+
+def test_compose_dispatcher_runs_under_an_init_reaper() -> None:
+    """Orphaned Chromium children must be reaped, not left to Python as PID 1."""
+    compose = (
+        Path(__file__).resolve().parents[3] / "docker-compose.yml"
+    ).read_text(encoding="utf-8")
+    dispatcher = compose.split("\n  dispatcher:\n", 1)[1].split("\nvolumes:", 1)[0]
+    assert "\n    init: true\n" in dispatcher

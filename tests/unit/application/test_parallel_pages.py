@@ -8,10 +8,13 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from unittest.mock import Mock
 
+import pytest
+
 from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
 from application.orchestration.finding_aggregation import FindingAggregationService
 from application.use_cases.process_inspection_batch import ProcessInspectionBatch
 from domain.entities.analysis_run import AnalysisRun, PageTarget
+from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import RunState
 from domain.value_objects.operational import CoverageStats
 from domain.value_objects.scan import ScanPreferences, TargetUrl
@@ -46,8 +49,6 @@ class SlowCollector:
         try:
             await asyncio.sleep(self.delay_s)
             if url == self.fail_url:
-                from domain.exceptions.errors import ValidationError
-
                 raise ValidationError("PAGE_FAILED")
             return BrowserEvidenceResult(page_url=url, dom_summary="<html></html>")
         finally:
@@ -163,3 +164,56 @@ def test_screenshot_flag_is_passed_to_collector() -> None:
         )
     )
     assert collector.screenshot_flags == [False]
+
+
+class ConflictingRepo(FakeRepo):
+    """A second worker on the same run makes this worker's saves conflict."""
+
+    def save_run(self, run: AnalysisRun) -> None:
+        raise ValidationError("run version conflict")
+
+
+class UnevenCollector(SlowCollector):
+    """First page finishes early so its sibling is still capturing."""
+
+    def __init__(self) -> None:
+        super().__init__(0.0)
+        self.started: List[str] = []
+
+    async def collect(self, **kwargs):
+        url = kwargs["page_url"]
+        self.started.append(url)
+        self.delay_s = 0.01 if url.endswith("/0") else 0.1
+        return await super().collect(**kwargs)
+
+
+def test_failed_page_task_settles_siblings_before_raising() -> None:
+    """The caller closes the browser next, so no capture may outlive the failure."""
+    collector = UnevenCollector()
+    run = _make_run(6)
+    worker = ProcessInspectionBatch(
+        repository=ConflictingRepo(run),
+        browser_evidence_collector=collector,
+        agent_execution_coordinator=Mock(),
+        finding_aggregation=FindingAggregationService(),
+        logger=RecordingLogger(),
+        metrics=InMemoryMetricsAdapter("test"),
+        run_timeout_seconds=30,
+        max_parallel_pages=2,
+        capture_screenshots=False,
+    )
+
+    async def _scenario() -> None:
+        with pytest.raises(ValidationError, match="run version conflict"):
+            await worker.collect_evidence(
+                "tenant-a",
+                run.run_id,
+                run,
+                run.pages,
+                datetime.now(timezone.utc) + timedelta(seconds=30),
+            )
+        assert collector.in_flight == 0
+        await asyncio.sleep(0.3)
+        assert len(collector.started) == 2
+
+    asyncio.run(_scenario())

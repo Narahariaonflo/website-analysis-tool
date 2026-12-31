@@ -103,6 +103,11 @@ async def stop_session(session: Tuple[Any, Any], logger: StructuredLoggerPort) -
                 "traceback": traceback.format_exc(),
             },
         )
+    await stop_driver(playwright, logger)
+
+
+async def stop_driver(playwright: Any, logger: StructuredLoggerPort) -> None:
+    """Stop the Playwright driver process; a failure is logged, not raised."""
     try:
         await playwright.stop()
     except Exception as exc:
