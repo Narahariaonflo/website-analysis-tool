@@ -56,7 +56,7 @@ This file binds those runtime decisions. Historical HLD remains the source for u
 
 - Omitted `max_pages` = `min(eligible, MAX_PAGES_CEILING)` (100). Never default to 1 or to unused `MAX_PAGES=10`.
 - Persisted inspection batches of 20; resume skips `COMPLETED` batches.
-- `RUN_TIMEOUT_SECONDS` (900) per batch; `WEBSITE_RUN_TIMEOUT_SECONDS` (3600) for the whole site.
+- `RUN_TIMEOUT_SECONDS` (900) per batch; `WEBSITE_RUN_TIMEOUT_SECONDS` (3600) for all inspection batches of the site, counted from the first inspection, so after planning. Planning has its own `PLANNING_TIMEOUT_SECONDS` (300).
 - Docker/staging/production: API enqueues only; leased dispatcher; worker processes. Local/test: inline process.
 - Live `agent_task_progress`: site-wide planned = pages × enabled agents; completed/failed/skipped from real terminal `AgentResult`s. Never `pages_scanned × agents` for completion.
 - Current-batch counters are separate and reset at batch start; site totals do not.
@@ -145,8 +145,8 @@ Rules:
 | `MAX_AGENT_TASKS_IN_FLIGHT_PER_RUN` | Concurrent agent tasks | 8 | Page capture concurrency |
 | `MAX_DISCOVERY_FETCHES_IN_FLIGHT` | Planning HTML GETs only | 8 | Link probes |
 | `RUN_TIMEOUT_SECONDS` | One inspection batch | 900 | Whole site |
-| `PLANNING_TIMEOUT_SECONDS` | `robots.txt`, sitemaps, and link discovery | 300 | Ignoring it in the dispatcher |
-| `WEBSITE_RUN_TIMEOUT_SECONDS` | Plan + all batches + merge/publish | 3600 | UI poll abort |
+| `PLANNING_TIMEOUT_SECONDS` | Planning: `robots.txt`, sitemaps, and link discovery, with their DNS lookups and connects | 300 | Ignoring it in the dispatcher |
+| `WEBSITE_RUN_TIMEOUT_SECONDS` | All inspection batches, from the first inspection; checked before each new batch. Excludes planning and does not cut merge/publish | 3600 | UI poll abort |
 | `MAX_DISCOVERED_URLS` | Frontier cap during discovery | 200 | Scan queue size |
 | `MAX_CRAWL_DEPTH` | BFS depth | 2 | Page cap |
 
