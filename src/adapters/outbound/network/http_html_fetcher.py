@@ -17,6 +17,7 @@ from adapters.outbound.network.safe_http import (
     SafeHttpOpener,
 )
 from ports.outbound.policy import TargetPolicyPort
+from ports.outbound.time_budget import TimeBudget
 
 
 class HttpHtmlFetcher:
@@ -31,25 +32,28 @@ class HttpHtmlFetcher:
         user_agent: str = "orca-link-discovery/1.0",
         max_redirects: int = DEFAULT_MAX_REDIRECTS,
     ) -> None:
-        """Store policy, bounds, and the connect-time guard."""
-        self._target_policy = target_policy
+        """Store bounds and the connect-time guard."""
         self._timeout_seconds = timeout_seconds
         self._max_bytes = max_bytes
         self._user_agent = user_agent
         self._guard = guard or ConnectionGuard(target_policy)
         self._max_redirects = max_redirects
 
-    def fetch(self, url: str) -> str:
+    def fetch(self, url: str, caller_budget: Optional[TimeBudget] = None) -> str:
         """Return HTML text or an empty document when denied/unavailable.
 
-        One deadline covers every hop, its headers, and the body.
+        One deadline covers DNS, connects, every hop, its headers, and the body,
+        and never outlasts ``caller_budget``.
         """
-        decision = self._target_policy.evaluate(url)
-        if not decision.allowed:
-            return ""
-        request = Request(url, headers={"User-Agent": self._user_agent})
         try:
-            with ConnectionDeadline(self._guard, self._timeout_seconds) as deadline:
+            with ConnectionDeadline(
+                self._guard,
+                self._timeout_seconds,
+                caller_budget,
+            ) as deadline:
+                if not deadline.evaluate(url).allowed:
+                    return ""
+                request = Request(url, headers={"User-Agent": self._user_agent})
                 opener = SafeHttpOpener(deadline, self._max_redirects)
                 with opener(request, timeout=self._timeout_seconds) as response:
                     payload = response.read(self._max_bytes + 1)

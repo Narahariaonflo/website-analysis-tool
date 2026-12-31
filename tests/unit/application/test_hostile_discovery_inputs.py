@@ -31,6 +31,7 @@ class _StaticFetcher:
         url: str,
         max_bytes: int,
         may_follow: Callable[[str], bool],
+        caller_budget: object = None,
     ) -> FetchedDocument:
         return FetchedDocument(url, 200, self._body, self._truncated)
 

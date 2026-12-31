@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
-from typing import Callable
+from typing import Callable, Optional
 
 from application.resilience.retry import retry_operation
 from domain.value_objects.operational import RetryPolicy
 from ports.outbound.document_fetch import DocumentFetchPort, FetchedDocument
+from ports.outbound.time_budget import TimeBudget
 
 
 class RetryingDocumentFetcher(DocumentFetchPort):
@@ -29,10 +30,12 @@ class RetryingDocumentFetcher(DocumentFetchPort):
         url: str,
         max_bytes: int,
         may_follow: Callable[[str], bool],
+        caller_budget: Optional[TimeBudget] = None,
     ) -> FetchedDocument:
-        """Fetch with exponential backoff and jitter."""
+        """Fetch with exponential backoff and jitter, within the caller's budget."""
         return retry_operation(
-            lambda: self._inner.fetch(url, max_bytes, may_follow),
+            lambda: self._inner.fetch(url, max_bytes, may_follow, caller_budget),
             self._retry_policy,
             sleeper=self._sleeper,
+            deadline_reached=None if caller_budget is None else caller_budget.expired,
         )

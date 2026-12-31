@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from http.client import HTTPException
 from time import perf_counter
-from typing import Callable, Dict, Optional
+from typing import Dict, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
+from adapters.outbound.network.connection_deadline import ConnectionDeadline
 from adapters.outbound.network.connection_guard import (
     ConnectionGuard,
     TargetBlockedError,
@@ -29,35 +31,41 @@ class SimpleHeaderProbeAdapter(HeaderProbePort):
         self,
         target_policy: TargetPolicyPort,
         timeout_seconds: int,
-        opener: Optional[Callable[..., object]] = None,
+        guard: Optional[ConnectionGuard] = None,
+        max_redirects: int = DEFAULT_MAX_REDIRECTS,
     ) -> None:
-        """Store policy, timeout, and a policy-enforcing opener."""
-        self._target_policy = target_policy
+        """Store the bounds and the connect-time guard."""
         self._timeout_seconds = timeout_seconds
-        self._opener = opener or SafeHttpOpener(
-            ConnectionGuard(target_policy),
-            DEFAULT_MAX_REDIRECTS,
-        )
+        self._guard = guard or ConnectionGuard(target_policy)
+        self._max_redirects = max_redirects
 
     def probe(self, url: str) -> HeaderProbeResult:
-        """Return bounded header/timing evidence for one URL."""
-        decision = self._target_policy.evaluate(url)
-        if not decision.allowed:
-            raise OutboundOperationError("TARGET_DENIED", False)
-        request = Request(url, headers={"User-Agent": "orca-header-probe/1.0"})
-        started = perf_counter()
+        """Return bounded header/timing evidence for one URL.
+
+        One deadline covers DNS, connects, every redirect hop, and headers.
+        """
         try:
-            with self._opener(request, timeout=self._timeout_seconds) as response:
-                status = int(getattr(response, "status", 200))
-                raw_headers = getattr(response, "headers", {}) or {}
-        except HTTPError as exc:
-            status = int(exc.code)
-            raw_headers = getattr(exc, "headers", {}) or {}
+            with ConnectionDeadline(self._guard, self._timeout_seconds) as deadline:
+                if not deadline.evaluate(url).allowed:
+                    raise OutboundOperationError("TARGET_DENIED", False)
+                request = Request(url, headers={"User-Agent": "orca-header-probe/1.0"})
+                opener = SafeHttpOpener(deadline, self._max_redirects)
+                started = perf_counter()
+                try:
+                    with opener(request, timeout=self._timeout_seconds) as response:
+                        status = int(getattr(response, "status", 200))
+                        raw_headers = getattr(response, "headers", {}) or {}
+                except HTTPError as exc:
+                    status = int(exc.code)
+                    raw_headers = getattr(exc, "headers", {}) or {}
+                # A cut socket reads like a normal end of the headers.
+                if deadline.expired:
+                    raise OutboundOperationError("HEADER_PROBE_FAILED", True)
         except TargetBlockedError as exc:
             raise OutboundOperationError("TARGET_DENIED", False) from exc
         except TooManyRedirectsError as exc:
             raise OutboundOperationError("TOO_MANY_REDIRECTS", False) from exc
-        except (URLError, TimeoutError, OSError, ValueError) as exc:
+        except (HTTPException, URLError, TimeoutError, OSError, ValueError) as exc:
             raise OutboundOperationError("HEADER_PROBE_FAILED", True) from exc
         elapsed_ms = (perf_counter() - started) * 1000.0
         headers: Dict[str, str] = {

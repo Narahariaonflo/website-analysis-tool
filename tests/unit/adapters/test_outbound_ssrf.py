@@ -14,7 +14,6 @@ from adapters.outbound.network.connection_guard import (
 )
 from adapters.outbound.network.http_html_fetcher import HttpHtmlFetcher
 from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
-from adapters.outbound.network.safe_http import SafeHttpOpener
 from adapters.outbound.network.simple_header_probe import SimpleHeaderProbeAdapter
 from ports.outbound.errors import OutboundOperationError
 from tests.support.ssrf_sites import (
@@ -177,7 +176,7 @@ def test_redirect_limit_is_enforced(sites) -> None:
     probe = SimpleHeaderProbeAdapter(
         policy,
         timeout_seconds=2,
-        opener=SafeHttpOpener(ConnectionGuard(policy), max_redirects=2),
+        max_redirects=2,
     )
 
     with pytest.raises(OutboundOperationError) as caught:

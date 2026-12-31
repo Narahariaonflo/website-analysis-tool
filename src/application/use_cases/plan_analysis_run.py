@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Set, Tuple
+from typing import Callable, Dict, List, Set, Tuple
 
 from application.discovery import limitations as discovery_limitations
 from application.discovery.site_discovery import (
@@ -18,6 +18,7 @@ from application.resilience.deadline import Deadline, DeadlineExceededError
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import RunState
 from ports.outbound.logger import StructuredLoggerPort
+from ports.outbound.policy import TargetPolicyPort
 from ports.outbound.repository import ScanRepositoryPort
 from ports.outbound.results import DiscoveredLink
 
@@ -36,6 +37,7 @@ class PlanAnalysisRun:
         page_analysis_batch_size: int,
         site_discovery: SiteDiscoveryService,
         planning_timeout_seconds: int,
+        planning_policy: Callable[[Deadline], TargetPolicyPort],
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
@@ -47,6 +49,7 @@ class PlanAnalysisRun:
         self._page_analysis_batch_size = page_analysis_batch_size
         self._site_discovery = site_discovery
         self._planning_timeout_seconds = planning_timeout_seconds
+        self._planning_policy = planning_policy
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -61,6 +64,10 @@ class PlanAnalysisRun:
         started = time.perf_counter()
         deadline = Deadline(self._planning_timeout_seconds)
         seed_url = self._crawl_planner.normalize_url(run.target_url.value)
+        policy = self._planning_policy(deadline)
+        # Every planned page shares the seed's host, so resolve it while there
+        # is still time; discovery may use up the whole deadline.
+        policy.evaluate(seed_url)
         site = self._site_discovery.discover(
             seed_url,
             include_sitemaps=run.preferences.max_depth > 0,
@@ -81,7 +88,10 @@ class PlanAnalysisRun:
             discoveries,
             lambda url: url not in refused and site.allows(url),
             site.sitemap_urls,
+            target_policy=policy,
         )
+        if not plan.pages and deadline.expired():
+            cut.add(discovery_limitations.PLANNING_TIMEOUT)
         run.add_pages(list(plan.pages))
         run.coverage = plan.coverage
         limitations = list(run.summary.get("limitations", []))

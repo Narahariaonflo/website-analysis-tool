@@ -150,7 +150,7 @@ def test_denied_targets_are_not_probed_on_cache_miss_or_hit() -> None:
             DenyPolicy(),
             timeout_seconds=1,
             max_redirects=1,
-            opener=opener,
+            opener_factory=lambda _deadline: opener,
         ),
     )
     first = adapter.check("https://example.com/a", "https://evil.example/")

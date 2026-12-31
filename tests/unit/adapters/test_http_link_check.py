@@ -69,7 +69,7 @@ def test_link_check_reports_http_error_status() -> None:
         AllowPolicy(),
         timeout_seconds=1,
         max_redirects=1,
-        opener=opener,
+        opener_factory=lambda _deadline: opener,
     )
     result = adapter.check("https://example.com/", "https://example.com/missing")
     assert result.status_code == 404
@@ -95,7 +95,7 @@ def test_link_check_get_overrides_misleading_head_404() -> None:
         AllowPolicy(),
         timeout_seconds=1,
         max_redirects=1,
-        opener=opener,
+        opener_factory=lambda _deadline: opener,
     )
     result = adapter.check("https://example.com/", "https://example.com/item")
     assert methods == ["HEAD", "GET"]
@@ -123,7 +123,7 @@ def test_link_check_get_overrides_head_405() -> None:
         AllowPolicy(),
         timeout_seconds=1,
         max_redirects=1,
-        opener=opener,
+        opener_factory=lambda _deadline: opener,
     )
     result = adapter.check("https://example.com/", "https://example.com/item")
     assert methods == ["HEAD", "GET"]
@@ -145,7 +145,7 @@ def test_link_check_confirms_404_on_final_get() -> None:
         AllowPolicy(),
         timeout_seconds=1,
         max_redirects=1,
-        opener=opener,
+        opener_factory=lambda _deadline: opener,
     )
     result = adapter.check("https://example.com/", "https://example.com/missing")
     assert result.status_code == 404
@@ -166,7 +166,7 @@ def test_link_check_follows_redirect_chain() -> None:
         AllowPolicy(),
         timeout_seconds=1,
         max_redirects=2,
-        opener=opener,
+        opener_factory=lambda _deadline: opener,
     )
     result = adapter.check("https://example.com/", "https://example.com/start")
     assert result.status_code == 200

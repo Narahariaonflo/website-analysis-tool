@@ -152,7 +152,12 @@ class SitemapCollector:
         """Fetch and parse one sitemap, converting failures into limitations."""
 
         def _fetch() -> FetchedDocument:
-            return self._fetcher.fetch(url, self._limits.max_bytes, may_follow)
+            return self._fetcher.fetch(
+                url,
+                self._limits.max_bytes,
+                may_follow,
+                planning_deadline,
+            )
 
         try:
             response = (
@@ -170,6 +175,8 @@ class SitemapCollector:
                 return None
             return parse_sitemap(response.body, self._limits.max_bytes)
         except OutboundOperationError as exc:
+            if planning_deadline is not None and planning_deadline.expired():
+                raise DeadlineExceededError() from exc
             code = _FAILURE_LIMITATIONS.get(exc.code, limitations.SITEMAP_UNAVAILABLE)
         except SitemapTooLargeError:
             code = limitations.SITEMAP_TOO_LARGE

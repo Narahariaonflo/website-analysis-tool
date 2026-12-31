@@ -56,7 +56,12 @@ class RobotsLoader:
 
         def _fetch() -> FetchedDocument:
             # RFC 9309 follows redirects across hosts; Target Policy still applies.
-            return self._fetcher.fetch(url, self._max_bytes, lambda _target: True)
+            return self._fetcher.fetch(
+                url,
+                self._max_bytes,
+                lambda _target: True,
+                deadline,
+            )
 
         try:
             document = _fetch() if deadline is None else deadline.call(_fetch)
@@ -66,6 +71,11 @@ class RobotsLoader:
                 limitations=(limitations.PLANNING_TIMEOUT,),
             )
         except OutboundOperationError as exc:
+            if deadline is not None and deadline.expired():
+                return RobotsOutcome(
+                    reachable=False,
+                    limitations=(limitations.PLANNING_TIMEOUT,),
+                )
             code = (
                 limitations.ROBOTS_TXT_BLOCKED
                 if exc.code == TARGET_DENIED

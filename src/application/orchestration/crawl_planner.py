@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Callable, Deque, FrozenSet, Mapping, Sequence, Tuple
+from typing import (
+    Callable,
+    Deque,
+    FrozenSet,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from application.discovery.limitations import (
@@ -54,12 +62,15 @@ class CrawlPlannerService:
         discoveries: Mapping[str, Sequence[DiscoveredLink]],
         robots_allows: Callable[[str], bool] = lambda _url: True,
         sitemap_urls: Sequence[str] = (),
+        target_policy: Optional[TargetPolicyPort] = None,
     ) -> CrawlPlan:
         """Build a deterministic same-origin breadth-first crawl plan.
 
         Sitemap URLs are depth-1 leaves considered only once the link queue is
-        empty, so they never displace linked pages.
+        empty, so they never displace linked pages. ``target_policy`` replaces
+        the injected one, to bound its DNS lookups for this call.
         """
+        policy = target_policy or self._target_policy
         seed = self.normalize_url(target_url)
         origin = url_origin(seed)
         pending: Deque[Tuple[str, int, str, bool]] = deque(
@@ -92,7 +103,7 @@ class CrawlPlannerService:
             if normalized in seen:
                 continue
             seen.add(normalized)
-            if not self._is_eligible(normalized, origin, robots_allowed):
+            if not self._is_eligible(normalized, origin, robots_allowed, policy):
                 continue
             if not robots_allows(normalized):
                 limitations.add(ROBOTS_DISALLOWED_URLS_SKIPPED)
@@ -137,6 +148,7 @@ class CrawlPlannerService:
         url: str,
         origin: Tuple[str, str, int],
         robots_allowed: bool,
+        policy: TargetPolicyPort,
     ) -> bool:
         """Apply robots, origin, path, and target-policy constraints."""
         try:
@@ -152,7 +164,7 @@ class CrawlPlannerService:
         path = urlsplit(url).path.lower()
         if any(path.startswith(prefix) for prefix in self._denied_path_prefixes):
             return False
-        return self._target_policy.evaluate(url).allowed
+        return policy.evaluate(url).allowed
 
     def written_url(self, target_url: str) -> str:
         """Drop tracking parameters but keep the query's order and encoding."""

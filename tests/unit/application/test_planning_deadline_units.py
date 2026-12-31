@@ -39,7 +39,7 @@ def test_batch_keeps_finished_pages_and_cancels_unstarted_ones() -> None:
     requested = []
 
     class Discovery:
-        def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
             requested.append(page_url)
             if page_url == "hung":
                 release.wait(5)

@@ -23,6 +23,7 @@ from ports.outbound.document_fetch import (
     FetchedDocument,
 )
 from ports.outbound.errors import OutboundOperationError
+from ports.outbound.time_budget import TimeBudget
 
 
 _TOO_MANY_REQUESTS = 429
@@ -49,12 +50,17 @@ class HttpDocumentFetcher(DocumentFetchPort):
         url: str,
         max_bytes: int,
         may_follow: Callable[[str], bool],
+        caller_budget: Optional[TimeBudget] = None,
     ) -> FetchedDocument:
-        """Return a 2xx/4xx document; one deadline covers all redirect hops."""
+        """Return a 2xx/4xx document; one deadline covers DNS and all hops."""
         current = url
         try:
-            self._guard.check_url(current)
-            with ConnectionDeadline(self._guard, self._timeout_seconds) as deadline:
+            with ConnectionDeadline(
+                self._guard,
+                self._timeout_seconds,
+                caller_budget,
+            ) as deadline:
+                deadline.check_url(current)
                 opener = SafeHttpOpener(deadline)
                 for _ in range(self._max_redirects + 1):
                     try:
@@ -62,10 +68,10 @@ class HttpDocumentFetcher(DocumentFetchPort):
                     finally:
                         # A cut socket reads like a normal end of headers or body.
                         if deadline.expired:
-                            raise TimeoutError("document fetch deadline exceeded")
+                            raise TimeoutError("fetch deadline exceeded")
                     if location is None:
                         return document
-                    current = self._next_hop(current, location, may_follow)
+                    current = self._next_hop(deadline, current, location, may_follow)
         except TargetBlockedError as exc:
             raise OutboundOperationError(TARGET_DENIED, False) from exc
         except (HTTPException, OSError, ValueError) as exc:
@@ -111,13 +117,14 @@ class HttpDocumentFetcher(DocumentFetchPort):
 
     def _next_hop(
         self,
+        deadline: ConnectionDeadline,
         current: str,
         location: str,
         may_follow: Callable[[str], bool],
     ) -> str:
         """Apply Target Policy first, then the caller's narrower crawl scope."""
         target = urldefrag(urljoin(current, location)).url
-        self._guard.check_url(target)
+        deadline.check_url(target)
         if not may_follow(target):
             raise OutboundOperationError(REDIRECT_NOT_ALLOWED, False)
         return target

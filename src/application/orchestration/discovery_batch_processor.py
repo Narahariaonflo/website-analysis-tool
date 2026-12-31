@@ -45,7 +45,9 @@ class DiscoveryBatchProcessor:
         workers = min(len(urls), self._max_in_flight)
         executor = ThreadPoolExecutor(max_workers=workers)
         try:
-            futures = [executor.submit(self._discover_one, url) for url in urls]
+            futures = [
+                executor.submit(self._discover_one, url, deadline) for url in urls
+            ]
             done, _ = wait(
                 futures,
                 timeout=None if deadline is None else deadline.remaining(),
@@ -60,10 +62,17 @@ class DiscoveryBatchProcessor:
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
-    def _discover_one(self, url: str) -> DiscoveryPageResult:
+    def _discover_one(
+        self,
+        url: str,
+        deadline: Optional[Deadline],
+    ) -> DiscoveryPageResult:
         """Run one discover call and convert exceptions into a failed page result."""
         try:
-            links = tuple(self._link_discovery.discover(url))
+            links = tuple(self._link_discovery.discover(url, deadline))
         except Exception as exc:
             return DiscoveryPageResult(url=url, links=(), error=exc)
+        # A fetch cut by the deadline yields no links rather than raising.
+        if not links and deadline is not None and deadline.expired():
+            return DiscoveryPageResult(url, (), DeadlineExceededError())
         return DiscoveryPageResult(url=url, links=links, error=None)
