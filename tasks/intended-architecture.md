@@ -145,6 +145,7 @@ Rules:
 | `MAX_AGENT_TASKS_IN_FLIGHT_PER_RUN` | Concurrent agent tasks | 8 | Page capture concurrency |
 | `MAX_DISCOVERY_FETCHES_IN_FLIGHT` | Planning HTML GETs only | 8 | Link probes |
 | `RUN_TIMEOUT_SECONDS` | One inspection batch | 900 | Whole site |
+| `PLANNING_TIMEOUT_SECONDS` | `robots.txt`, sitemaps, and link discovery | 300 | Ignoring it in the dispatcher |
 | `WEBSITE_RUN_TIMEOUT_SECONDS` | Plan + all batches + merge/publish | 3600 | UI poll abort |
 | `MAX_DISCOVERED_URLS` | Frontier cap during discovery | 200 | Scan queue size |
 | `MAX_CRAWL_DEPTH` | BFS depth | 2 | Page cap |
