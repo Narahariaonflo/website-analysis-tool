@@ -232,6 +232,7 @@ class ProcessInspectionBatch:
                     network_events=captured.network_events,
                     discovered_links=captured.discovered_links,
                     screenshot_ref=captured.screenshot_ref,
+                    malformed_links=captured.malformed_links,
                 )
                 limitations.extend(captured.limitations)
                 if "SCREENSHOT_BUDGET_EXHAUSTED" in captured.limitations:

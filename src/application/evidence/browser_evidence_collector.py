@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 from uuid import uuid4
@@ -94,20 +95,7 @@ class BrowserEvidenceCollector:
         merged_limitations = tuple(
             sorted(set(persisted.limitations) | set(budget_limitations)),
         )
-        if merged_limitations == persisted.limitations:
-            return persisted
-        return BrowserEvidenceResult(
-            page_url=persisted.page_url,
-            dom_summary=persisted.dom_summary,
-            console_events=persisted.console_events,
-            network_events=persisted.network_events,
-            discovered_links=persisted.discovered_links,
-            screenshot_ref=persisted.screenshot_ref,
-            dom_artifact_ref=persisted.dom_artifact_ref,
-            console_artifact_ref=persisted.console_artifact_ref,
-            truncated=persisted.truncated,
-            limitations=merged_limitations,
-        )
+        return replace(persisted, limitations=merged_limitations)
 
     async def close_run(self, run_id: str) -> None:
         """Release any browser session owned by the run."""
@@ -165,9 +153,9 @@ class BrowserEvidenceCollector:
             raise ValidationError(last_error.describe()) from last_error
 
     def _mask_result(self, result: BrowserEvidenceResult) -> BrowserEvidenceResult:
-        """Mask DOM and console summaries before persistence."""
-        return BrowserEvidenceResult(
-            page_url=result.page_url,
+        """Mask DOM, console, network, and malformed-href text before persistence."""
+        return replace(
+            result,
             dom_summary=self._masker.mask_text(result.dom_summary),
             console_events=tuple(
                 self._masker.mask_text(event) for event in result.console_events
@@ -175,10 +163,9 @@ class BrowserEvidenceCollector:
             network_events=tuple(
                 self._masker.mask_text(event) for event in result.network_events
             ),
-            discovered_links=result.discovered_links,
-            screenshot_ref=result.screenshot_ref,
-            truncated=result.truncated,
-            limitations=result.limitations,
+            malformed_links=tuple(
+                self._masker.mask_text(href) for href in result.malformed_links
+            ),
         )
 
     def _persist(
@@ -197,15 +184,8 @@ class BrowserEvidenceCollector:
             f"{prefix}/console.txt",
             "\n".join(result.console_events),
         )
-        return BrowserEvidenceResult(
-            page_url=result.page_url,
-            dom_summary=result.dom_summary,
-            console_events=result.console_events,
-            network_events=result.network_events,
-            discovered_links=result.discovered_links,
-            screenshot_ref=result.screenshot_ref,
+        return replace(
+            result,
             dom_artifact_ref=dom_ref,
             console_artifact_ref=console_ref,
-            truncated=result.truncated,
-            limitations=result.limitations,
         )

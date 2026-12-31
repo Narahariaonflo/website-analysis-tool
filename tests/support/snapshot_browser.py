@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from typing import Mapping, Tuple
 from urllib.error import URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED, resolve_links
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest, BrowserEvidenceResult
 
@@ -46,11 +47,14 @@ class SnapshotBrowserAdapter:
             if token in path:
                 console_events = events
                 break
+        links = resolve_links(request.page_url, _HREF_PATTERN.findall(html))
         return BrowserEvidenceResult(
             page_url=request.page_url,
             dom_summary=html,
             console_events=console_events,
-            discovered_links=self._links(request.page_url, html),
+            discovered_links=links.links,
+            malformed_links=links.malformed,
+            limitations=(MALFORMED_LINKS_SKIPPED,) if links.malformed else (),
             screenshot_ref=(
                 f"memory://screenshot/{request.run_id}"
                 if request.capture_screenshot
@@ -71,18 +75,3 @@ class SnapshotBrowserAdapter:
                 return response.read().decode("utf-8", errors="replace")
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             raise OutboundOperationError("NAVIGATION_FAILED", False) from exc
-
-    @staticmethod
-    def _links(page_url: str, html: str) -> Tuple[str, ...]:
-        """Extract absolute HTTP(S) hrefs in document order."""
-        discovered: list[str] = []
-        seen: set[str] = set()
-        for match in _HREF_PATTERN.finditer(html):
-            absolute = urljoin(page_url, match.group(1).strip())
-            if not absolute.lower().startswith(("http://", "https://")):
-                continue
-            if absolute in seen:
-                continue
-            seen.add(absolute)
-            discovered.append(absolute)
-        return tuple(discovered)

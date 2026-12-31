@@ -6,7 +6,6 @@ import re
 import time
 import traceback
 from typing import Any, List, Optional, Sequence, Tuple
-from urllib.parse import urljoin
 from uuid import uuid4
 
 from adapters.outbound.browser.navigation_guard import NavigationGuard
@@ -18,6 +17,7 @@ from adapters.outbound.browser.playwright_session import (
     stop_driver,
     stop_session,
 )
+from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED, resolve_links
 from ports.outbound.artifact_store import ArtifactStorePort
 from ports.outbound.browser import BrowserPort
 from ports.outbound.errors import OutboundOperationError
@@ -132,19 +132,26 @@ class PlaywrightBrowserAdapter(BrowserPort):
                     ),
                     image,
                 )
-            links: list[str] = []
-            for match in _HREF_PATTERN.finditer(html):
-                absolute = urljoin(request.page_url, match.group(1).strip())
-                if absolute.lower().startswith(("http://", "https://")):
-                    links.append(absolute)
+            links = resolve_links(request.page_url, _HREF_PATTERN.findall(html))
+            if links.malformed:
+                self._logger.warning(
+                    "browser_capture.malformed_links",
+                    {
+                        "scan_run_id": request.run_id,
+                        "page_url": request.page_url,
+                        "count": len(links.malformed),
+                    },
+                )
             return BrowserEvidenceResult(
                 page_url=request.page_url,
                 dom_summary=dom_summary,
                 console_events=tuple(console_events),
                 network_events=tuple(network_events),
-                discovered_links=tuple(dict.fromkeys(links)),
+                discovered_links=links.links,
                 screenshot_ref=screenshot_ref,
                 truncated=truncated,
+                limitations=(MALFORMED_LINKS_SKIPPED,) if links.malformed else (),
+                malformed_links=links.malformed,
             )
         except OutboundOperationError as exc:
             if exc.stage is None:

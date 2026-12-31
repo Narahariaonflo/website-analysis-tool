@@ -27,6 +27,7 @@ class PageEvidenceRef:
     network_events: Tuple[str, ...] = ()
     discovered_links: Tuple[str, ...] = ()
     screenshot_ref: Optional[str] = None
+    malformed_links: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from application.discovery.limitations import (
 from application.orchestration.inspection_batch_store import load_batches
 from domain.entities.analysis_run import AnalysisRun
 from domain.entities.inspection_batch import COMPLETED, InspectionBatch
+from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED
 from domain.value_objects.enums import RunState
 
 
@@ -24,6 +25,7 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "SCREENSHOT_GAP",
         "MAX_PAGES_REACHED",
         "MAX_DEPTH_REACHED",
+        MALFORMED_LINKS_SKIPPED,
     },
 ) | INFORMATIONAL_DISCOVERY_LIMITATIONS
 TIMEOUT_LIMITATIONS = frozenset(

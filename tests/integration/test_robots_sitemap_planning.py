@@ -213,7 +213,6 @@ def test_malformed_link_does_not_stop_planning(
     """An unparseable href is dropped and the page's other links survive."""
     site.statuses["/robots.txt"] = 404
     site.pages["/"] = f'<a href="{href}">bad</a><a href="/linked">good</a>'
-    monkeypatch.setattr(SnapshotBrowserAdapter, "_links", lambda *_args: ())
 
     status, browser = _run(tmp_path, monkeypatch, site)
 

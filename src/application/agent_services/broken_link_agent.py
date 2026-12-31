@@ -10,6 +10,7 @@ from application.agent_services.cached_link_check import normalize_link_target
 from application.agent_services.link_issue import classify_link_result
 from application.agents.contracts import AgentResult, AgentTask
 from application.agents.finding_factory import make_finding
+from domain.entities.analysis_run import Finding
 from domain.value_objects.enums import AgentTaskStatus, EvidenceKind, Severity
 from ports.outbound.link_check import LinkCheckPort
 from ports.outbound.logger import StructuredLoggerPort
@@ -33,7 +34,10 @@ class BrokenLinkAgentService:
         if task.page_evidence is None:
             raise ValueError("Broken-link agent requires page evidence")
         warnings = []
-        findings = []
+        findings = [
+            _malformed_link_finding(task.page_target.url, href)
+            for href in task.page_evidence.malformed_links
+        ]
         origin = self._origin(task.page_target.url)
         for target in task.page_evidence.discovered_links:
             if self._origin(target) != origin:
@@ -119,3 +123,18 @@ class BrokenLinkAgentService:
             (parts.hostname or "").lower(),
             parts.port or (443 if scheme == "https" else 80),
         )
+
+
+def _malformed_link_finding(page_url: str, href: str) -> Finding:
+    """Report an href that cannot be turned into a URL, so was never requested."""
+    return make_finding(
+        category="broken_link",
+        severity=Severity.LOW,
+        title="Malformed link",
+        description="A link on the page is not a valid URL, so it was not checked.",
+        page_url=page_url,
+        summary=f"source={page_url} href={href} class=malformed",
+        kind=EvidenceKind.DOM,
+        signal="malformed_link",
+        locator=href,
+    )
