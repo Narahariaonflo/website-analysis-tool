@@ -9,7 +9,7 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `02_User_Stories.md`, `04_High_Level_Design.md`, `05_Low_Level_Design.md` (Approved) |
 | Downstream | `07_Agent_Architecture.md`, `08_Database_Design.md`, `10_Security.md`, `13_Testing_Strategy.md` |
-| Last updated | 2026-09-17 |
+| Last updated | 2026-12-31 |
 | Binding architecture | `tasks/intended-architecture.md` |
 
 ---
@@ -158,6 +158,8 @@ Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTI
 ```
 
 `progress.current_batch`, `batches_completed`, `batches_total`, and `aggregation_phase` (`idle` / `merging` / `rendering` / `done`) describe batched inspection. `agent_tasks_planned` is the **site-wide** matrix (`pages_planned × enabled agents`). `agent_tasks_completed`, `agent_tasks_failed`, and `agent_tasks_skipped` are cumulative terminals from real agent execution (never `pages_scanned × enabled_agents`) and include completed batches plus the in-flight batch. `current_batch_agent_tasks_planned` / `current_batch_agent_tasks_completed` are the current batch only. Coverage counters are site-wide.
+
+Target Policy also applies to redirects and browser traffic after acceptance. A refused destination is not contacted and the response schema is unchanged: a page whose capture is refused counts as failed capture, and `limitations` carries `TARGET_DENIED` (or `TOO_MANY_REDIRECTS`) without the refused address. A seed URL that only redirects to a refused destination ends the run as `FAILED`.
 
 Terminal successful/partial responses add `report`, `html_download`, and `markdown_download` links. For `FAILED`, `failure` contains safe `code` and `message`. Messages must not disclose internal network or policy details.
 

@@ -13,9 +13,6 @@ from adapters.outbound.browser.playwright_browser import PlaywrightBrowserAdapte
 from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
 from adapters.outbound.filesystem.report_renderer import SimpleReportRenderer
 from adapters.outbound.network.html_link_discovery import HtmlLinkDiscovery
-from adapters.outbound.network.http_html_fetcher import HttpHtmlFetcher
-from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
-from adapters.outbound.network.simple_header_probe import SimpleHeaderProbeAdapter
 from adapters.outbound.network.socket_dns_resolver import SocketDnsResolver
 from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
 from adapters.outbound.observability.structured_logger import JsonStructuredLogger
@@ -49,6 +46,7 @@ from application.use_cases.run_scan_worker import RunScanWorker
 from application.use_cases.start_analysis_run import StartAnalysisRun
 from application.use_cases.validate_analysis_run import ValidateAnalysisRun
 from bootstrap.agent_handlers import build_agent_handlers
+from bootstrap.outbound_network import build_outbound_network
 from config.environment import EXTERNAL_PERSISTENCE_ENVIRONMENTS, LOCAL_ENVIRONMENTS
 from config.settings import Settings
 from domain.exceptions.errors import ValidationError
@@ -130,32 +128,19 @@ class Container:
             tracking_query_parameters=settings.tracking_query_parameters,
             candidate_sanitizer=candidate_sanitizer,
         )
-        html_fetcher = HttpHtmlFetcher(
-            target_policy=target_policy,
-            timeout_seconds=settings.http_probe_timeout_seconds,
-            max_bytes=settings.max_html_fetch_bytes,
-        )
+        network = build_outbound_network(settings, target_policy, logger)
         masker = SensitiveDataMasker(settings.secret_mask_patterns)
         selected_browser = browser or PlaywrightBrowserAdapter(
             artifact_store=artifact_store,
             navigation_timeout_ms=settings.page_navigation_timeout_seconds * 1000,
             max_dom_chars=settings.max_dom_chars,
+            navigation_guard=network.navigation_guard,
             launch_args=_browser_launch_args(),
             logger=logger,
             configured_concurrency=settings.max_parallel_pages_per_run,
             max_browser_contexts=settings.max_browser_contexts_per_run,
         )
-        header_probe = SimpleHeaderProbeAdapter(
-            target_policy=target_policy,
-            timeout_seconds=settings.http_probe_timeout_seconds,
-        )
-        link_cache = CachedLinkCheck(
-            HttpLinkCheckAdapter(
-                target_policy=target_policy,
-                timeout_seconds=settings.http_probe_timeout_seconds,
-                max_redirects=5,
-            ),
-        )
+        link_cache = CachedLinkCheck(network.link_check)
         aggregation = FindingAggregationService()
         narrative = AssistiveNarrativeService()
         report_renderer = SimpleReportRenderer(
@@ -164,7 +149,7 @@ class Container:
         coordinator = AgentExecutionCoordinator(
             agents=build_agent_handlers(
                 target_policy=target_policy,
-                header_probe=header_probe,
+                header_probe=network.header_probe,
                 masker=masker,
                 settings=settings,
                 lighthouse=lighthouse or MappingLighthouseAdapter(
@@ -209,7 +194,7 @@ class Container:
             repository=repository,
             crawl_planner=crawl_planner,
             discovery_batch_processor=DiscoveryBatchProcessor(
-                link_discovery=HtmlLinkDiscovery(fetch_html=html_fetcher.fetch),
+                link_discovery=HtmlLinkDiscovery(fetch_html=network.html_fetcher.fetch),
                 max_in_flight=settings.max_discovery_fetches_in_flight,
             ),
             candidate_sanitizer=candidate_sanitizer,

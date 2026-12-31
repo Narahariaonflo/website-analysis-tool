@@ -50,6 +50,7 @@ class Settings:
     max_discovery_fetches_in_flight: int
     page_navigation_timeout_seconds: int
     http_probe_timeout_seconds: int
+    max_redirects_per_navigation: int
     max_dom_chars: int
     max_html_fetch_bytes: int
     allowed_target_ports: FrozenSet[int]
@@ -199,6 +200,11 @@ class Settings:
                 env,
                 "HTTP_PROBE_TIMEOUT_SECONDS",
                 config["http_probe_timeout_seconds"],
+            ),
+            max_redirects_per_navigation=read_int(
+                env,
+                "MAX_REDIRECTS_PER_NAVIGATION",
+                config.get("max_redirects_per_navigation", 5),
             ),
             max_dom_chars=read_int(
                 env,

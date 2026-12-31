@@ -12,7 +12,7 @@
 | Status | Active |
 | Upstream | `12_Implementation_Plan.md`, `16_Engineering_Backlog.md` |
 | Audience | Product, Engineering, QA |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-31 |
 | Binding architecture | `tasks/intended-architecture.md` |
 | File | `17_Implementation_Progress.md` |
 
@@ -130,7 +130,7 @@ All planned product/engineering docs are written and approved:
 
 | Capability | Notes |
 |---|---|
-| Target policy / SSRF checks | `TargetPolicyService` + DNS resolver port |
+| Target policy / SSRF checks | `TargetPolicyService` + DNS resolver port; re-applied at connect time and on redirects (`11_Guardrails.md` §3.1) |
 | Cost governor | `InMemoryCostGovernor` with page/depth/resource ceilings |
 | Use cases | `StartAnalysisRun`, `ValidateAnalysisRun`, `PlanAnalysisRun`, `GetRunStatus`, `ProcessAnalysisRun`, `PublishRunReport` |
 | Submit / status API | `POST /api/v1/analysis-runs`, `GET /api/v1/analysis-runs/{run_id}` |

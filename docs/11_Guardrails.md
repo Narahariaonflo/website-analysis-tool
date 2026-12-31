@@ -9,7 +9,7 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`–`10_Security.md` (Approved) |
 | Downstream | `13_Testing_Strategy.md`, `14_Deployment.md`, `15_Cost_Optimization.md` |
-| Last updated | 2026-09-17 |
+| Last updated | 2026-12-31 |
 | Binding architecture | `tasks/intended-architecture.md` |
 
 ---
@@ -74,10 +74,27 @@ Rules:
 7. `robots.txt` is respected by default; override requires owner authorization and policy approval.
 8. Sitemap discovery may add candidates but cannot bypass depth/page/policy limits.
 9. External link validation is enabled by default under Target Policy and HTTP-probe budget; a request may disable it only with an explicit report coverage limitation.
-10. Every candidate and redirect passes Target Policy before network access.
+10. Every candidate and redirect passes Target Policy before network access, and policy is applied again at connection time (§3.1).
 11. HTTP link discovery during planning honors `MAX_DISCOVERED_URLS`; the frontier must not be unbounded.
 12. When the request omits `max_pages`, the run plans `min(eligible discovered pages, MAX_PAGES_CEILING)`. Inspection processes that queue in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE` (default 20), never as one giant job of 100 pages. Request `max_pages` may not exceed `MAX_PAGES_CEILING`.
 13. Malformed hrefs and non-document candidates (configured extensions such as CSS/fonts/scripts, or query names such as `ical`) are skipped with `analysis_run.candidate_skipped`. They do not consume page budget, are not HTML-fetched during planning, and do not fail the run. Target Policy still runs before any remaining GET. The submitted seed URL is not dropped by extension/query rules.
+
+### 3.1 Connection-time enforcement
+
+`10_Security.md` §4 is the requirement. This is what the runtime does.
+
+| Path | Enforcement |
+|---|---|
+| HTML discovery fetch, header probe, link check | Each connection resolves the host once, evaluates Target Policy, and dials the approved address. TLS still verifies the hostname. |
+| Their redirects | Followed by the application: every hop is re-evaluated (scheme, userinfo, port, domain, address). Automatic and non-HTTP(S) handlers are not installed. |
+| Browser capture | Target Policy runs on the page URL before navigation. All page network traffic goes through an in-process loopback proxy that evaluates and pins each HTTP request and `CONNECT` tunnel, including navigation redirects, subresources, frames, popups, and loopback/link-local destinations. WebRTC is restricted from sending non-proxied UDP. |
+
+- Denied addresses: anything not globally routable, plus multicast, reserved, site-local, IPv4-compatible/translated, `3fff::/20`, `192.88.99.0/24`, and the Azure platform address `168.63.129.16`. A DNS64 `64:ff9b::/96` answer is judged on its embedded IPv4 address.
+- `MAX_REDIRECTS_PER_NAVIGATION` (0–10) applies to the three HTTP adapters and to the main document of a browser capture. The browser count is checked after the chain completes; each hop is still policy-checked as it happens. Subresource redirects are policy-checked but not counted.
+- The browser and link/fetch/probe adapters ignore `HTTP_PROXY`/`HTTPS_PROXY`: workers need direct egress.
+- `ALLOW_LOOPBACK_TARGETS` (local/test only) still admits the literal host `127.0.0.1` on any port, including as a redirect or subresource destination.
+- The port allowlist applies to browser subresources too, so assets on other ports do not load.
+- A denied capture ends with `TARGET_DENIED`, an over-long chain with `TOO_MANY_REDIRECTS`; neither is retried.
 
 Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
 

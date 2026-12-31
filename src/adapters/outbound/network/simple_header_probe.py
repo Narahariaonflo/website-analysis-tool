@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 from time import perf_counter
-from typing import Callable, Dict
+from typing import Callable, Dict, Optional
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from adapters.outbound.network.connection_guard import (
+    ConnectionGuard,
+    TargetBlockedError,
+)
+from adapters.outbound.network.safe_http import (
+    DEFAULT_MAX_REDIRECTS,
+    SafeHttpOpener,
+    TooManyRedirectsError,
+)
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.header_probe import HeaderProbePort
 from ports.outbound.policy import TargetPolicyPort
@@ -20,12 +29,15 @@ class SimpleHeaderProbeAdapter(HeaderProbePort):
         self,
         target_policy: TargetPolicyPort,
         timeout_seconds: int,
-        opener: Callable[..., object] = urlopen,
+        opener: Optional[Callable[..., object]] = None,
     ) -> None:
-        """Store policy, timeout, and injectable opener."""
+        """Store policy, timeout, and a policy-enforcing opener."""
         self._target_policy = target_policy
         self._timeout_seconds = timeout_seconds
-        self._opener = opener
+        self._opener = opener or SafeHttpOpener(
+            ConnectionGuard(target_policy),
+            DEFAULT_MAX_REDIRECTS,
+        )
 
     def probe(self, url: str) -> HeaderProbeResult:
         """Return bounded header/timing evidence for one URL."""
@@ -41,6 +53,10 @@ class SimpleHeaderProbeAdapter(HeaderProbePort):
         except HTTPError as exc:
             status = int(exc.code)
             raw_headers = getattr(exc, "headers", {}) or {}
+        except TargetBlockedError as exc:
+            raise OutboundOperationError("TARGET_DENIED", False) from exc
+        except TooManyRedirectsError as exc:
+            raise OutboundOperationError("TOO_MANY_REDIRECTS", False) from exc
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             raise OutboundOperationError("HEADER_PROBE_FAILED", True) from exc
         elapsed_ms = (perf_counter() - started) * 1000.0

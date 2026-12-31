@@ -10,6 +10,8 @@ from domain.exceptions.errors import ValidationError
 if TYPE_CHECKING:
     from config.settings import Settings
 
+_MAX_REDIRECTS_CEILING = 10
+
 
 def validate_settings(settings: "Settings") -> None:
     """Validate configuration invariants before dependency construction."""
@@ -91,6 +93,10 @@ def validate_settings(settings: "Settings") -> None:
         raise ValidationError("PAGE_NAVIGATION_TIMEOUT_SECONDS must be >= 1")
     if settings.http_probe_timeout_seconds < 1:
         raise ValidationError("HTTP_PROBE_TIMEOUT_SECONDS must be >= 1")
+    if not 0 <= settings.max_redirects_per_navigation <= _MAX_REDIRECTS_CEILING:
+        raise ValidationError(
+            f"MAX_REDIRECTS_PER_NAVIGATION must be between 0 and {_MAX_REDIRECTS_CEILING}",
+        )
     if settings.max_dom_chars < 1:
         raise ValidationError("MAX_DOM_CHARS must be >= 1")
     if settings.max_html_fetch_bytes < 1:

@@ -9,7 +9,7 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`–`13_Testing_Strategy.md` (Approved) |
 | Downstream | `15_Cost_Optimization.md`, `16_Engineering_Backlog.md` |
-| Last updated | 2026-08-06 |
+| Last updated | 2026-12-31 |
 
 ---
 
@@ -154,6 +154,8 @@ Public target and provider traffic leaves only through separate authenticated eg
 - cannot reach provider/admin endpoints.
 
 PSI/AI egress is hostname/port allowlisted and cannot access arbitrary targets. Network controls complement, never replace, application Target Policy.
+
+Scan workers connect to targets directly; `HTTP_PROXY`/`HTTPS_PROXY` are not honoured for target traffic. Each worker process also listens on an ephemeral `127.0.0.1` port that its own Chromium uses as a policy-enforcing egress proxy.
 
 ---
 

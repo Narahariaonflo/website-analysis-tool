@@ -25,6 +25,8 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 - Persisted timestamps use `parse_iso_datetime` (1–6 fractional digits, `Z`). Unreadable lease fields become `lease=None`. Unreadable claim payloads are marked FAILED (`run payload unreadable`) without killing the dispatcher. Event: `dispatch.claim_payload_skipped`.
 - Rejected: treating screenshot budget exhaustion as PARTIAL/FAILED (limitation; COMPLETED when otherwise successful).
 - Rejected: dispatcher processing scans inline on the poll thread.
+- SSRF connect-time enforcement (2026-12-31): all outbound target traffic goes through `ConnectionGuard` (evaluate, then dial the approved IP). urllib uses `SafeHttpOpener`; Chromium uses the in-process `EgressProxy` with bypass `<-loopback>` (without it Chromium skips the proxy for loopback and 169.254/16). WebRTC needs `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` (the similarly named `--webrtc-ip-handling-policy` did not stop UDP). Wire new adapters through `bootstrap/outbound_network.py`; never call `urlopen` on a target URL. Rejected: `page.route` interception (does not see redirect hops or pin DNS). Behaviour: `docs/11_Guardrails.md` §3.1.
+- Cloud agent VMs answer public DNS from `198.18.0.0/15`, which policy correctly denies; live checks there need a test-only override.
 
 - Step 4 report layer (2026-09-22): `decide_terminal_outcome` owns COMPLETED vs PARTIAL. `pages_scanned < pages_planned` is not PARTIAL. Ceilings/PSI/screenshots informational. Artifacts use `report_state`, never RENDERING.
 
