@@ -88,6 +88,7 @@ class LighthouseCliAdapter(LighthousePort):
                 else ("--form-factor=mobile",)
             ),
             "--only-audits=largest-contentful-paint,cumulative-layout-shift,interaction-to-next-paint",
+            "--blocked-url-patterns=*/favicon.ico",
             f"--max-wait-for-load={min(45, self._settings.lighthouse_timeout_seconds)}",
             f"--chrome-flags={' '.join(_CHROME_FLAGS)}",
         ]

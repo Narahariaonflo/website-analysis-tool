@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence
 
 from application.agent_services.cached_link_check import CachedLinkCheck
+from application.discovery.limitations import PLANNING_TIMEOUT
 from application.agents.contracts import PageEvidenceRef
 from application.evidence.browser_evidence_collector import BrowserEvidenceCollector
 from application.orchestration.agent_execution_coordinator import (
@@ -108,11 +109,16 @@ class ProcessInspectionBatch:
         results = ()
         if usable:
             planned = [page for page in pages if page.url in usable]
-            lighthouse_sample = (
-                frozenset(str(url) for url in run.summary["lighthouse_measured_urls"])
-                if "lighthouse_measured_urls" in run.summary
-                else None
-            )
+            run_limitations = [str(item) for item in run.summary.get("limitations", [])]
+            if PLANNING_TIMEOUT in run_limitations:
+                # Planning already timed out; do not add multi-second Lighthouse CLI work.
+                lighthouse_sample: Optional[frozenset[str]] = frozenset()
+            elif "lighthouse_measured_urls" in run.summary:
+                lighthouse_sample = frozenset(
+                    str(url) for url in run.summary["lighthouse_measured_urls"]
+                )
+            else:
+                lighthouse_sample = None
             results = await self._coordinator.execute(
                 tenant_id=tenant_id,
                 run_id=run_id,
@@ -125,7 +131,7 @@ class ProcessInspectionBatch:
                     result.status,
                     self._repository,
                 ),
-                lighthouse_sample_urls=lighthouse_sample or None,
+                lighthouse_sample_urls=lighthouse_sample,
             )
         agent_ms = int((time.perf_counter() - agent_started) * 1000)
         if any(result.status is AgentTaskStatus.SKIPPED for result in results):
