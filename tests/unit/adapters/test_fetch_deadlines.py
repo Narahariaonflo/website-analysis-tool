@@ -20,6 +20,7 @@ from ports.outbound.errors import OutboundOperationError
 from tests.support.drip_server import drip_server
 from tests.support.network_stalls import (
     PUBLIC_ADDRESSES,
+    STALL_SECONDS,
     ConnectRecorder,
     StallingResolver,
 )
@@ -35,6 +36,7 @@ def _slow_site(
     delay: float,
     redirects: Mapping[str, str] = {},
     head_status: int = 200,
+    silent_methods: tuple = (),
 ) -> Iterator[tuple]:
     """Each response waits `delay`: under the socket timeout, over it in total."""
     methods: List[str] = []
@@ -51,7 +53,7 @@ def _slow_site(
 
         def _respond(self, status: int) -> None:
             methods.append(self.command)
-            time.sleep(delay)
+            time.sleep(STALL_SECONDS if self.command in silent_methods else delay)
             location = redirects.get(self.path)
             try:
                 self.send_response(302 if location else status)
@@ -113,14 +115,26 @@ def test_trickled_link_check_is_cut_at_the_deadline(prefix: bytes) -> None:
 
 def test_link_check_shares_one_budget_between_head_and_get() -> None:
     """A slow HEAD 404 leaves GET only what is left, so nothing is confirmed."""
-    with _slow_site(0.7, head_status=404) as (origin, methods):
+    with _slow_site(1.2, head_status=404) as (origin, methods):
         result, elapsed = _timed(
-            lambda: _checker(loopback_policy(1)).check(origin, f"{origin}/"),
+            lambda: _checker(loopback_policy(1), 2).check(origin, f"{origin}/"),
         )
 
     assert methods == ["HEAD", "GET"]
     assert (result.status_code, result.error_kind) == (0, "network_failure")
-    assert elapsed < 1.3
+    assert elapsed < 2.35
+
+
+def test_silent_head_still_leaves_time_for_get_to_confirm() -> None:
+    """A server that never answers HEAD must not turn a working link into a failure."""
+    with _slow_site(0.0, silent_methods=("HEAD",)) as (origin, methods):
+        result, elapsed = _timed(
+            lambda: _checker(loopback_policy(1), 2).check(origin, f"{origin}/"),
+        )
+
+    assert methods == ["HEAD", "GET"]
+    assert (result.status_code, result.probe_method) == (200, "GET")
+    assert elapsed < 2.5
 
 
 def test_header_probe_shares_one_budget_across_redirects() -> None:

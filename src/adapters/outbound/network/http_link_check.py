@@ -14,12 +14,16 @@ from adapters.outbound.network.connection_guard import (
     TargetBlockedError,
 )
 from adapters.outbound.network.safe_http import SafeHttpOpener
+from application.resilience.deadline import Deadline
 from ports.outbound.link_check import LinkCheckPort
 from ports.outbound.policy import TargetPolicyPort
 from ports.outbound.results import LinkCheckResult
 
 
 Opener = Callable[..., object]
+# HEAD may use only this much of a check, so a server that ignores it
+# still leaves GET time to confirm.
+_HEAD_BUDGET_SHARE = 0.7
 
 class HttpLinkCheckAdapter(LinkCheckPort):
     """Probe approved links with bounded redirects and GET confirmation."""
@@ -43,16 +47,19 @@ class HttpLinkCheckAdapter(LinkCheckPort):
 
         One deadline covers HEAD, the GET confirmation, and all their hops.
         """
-        with ConnectionDeadline(self._guard, self._timeout_seconds) as deadline:
-            try:
-                decision = deadline.evaluate(target_url)
-            except TimeoutError:
-                return _network_failure(source_url, target_url, (), "NONE")
-            if not decision.allowed:
-                return _policy_denied(source_url, target_url, (), "NONE")
+        budget = Deadline(self._timeout_seconds)
+        try:
+            decision = self._guard.evaluate(target_url, budget)
+        except TimeoutError:
+            return _network_failure(source_url, target_url, (), "NONE")
+        if not decision.allowed:
+            return _policy_denied(source_url, target_url, (), "NONE")
+        head_seconds = self._timeout_seconds * _HEAD_BUDGET_SHARE
+        with ConnectionDeadline(self._guard, head_seconds, budget) as deadline:
             head = self._probe(deadline, source_url, target_url, "HEAD")
-            if not _needs_get_confirmation(head):
-                return head
+        if not _needs_get_confirmation(head):
+            return head
+        with ConnectionDeadline(self._guard, self._timeout_seconds, budget) as deadline:
             get = self._probe(deadline, source_url, target_url, "GET")
         if _is_success(get.status_code):
             return get
