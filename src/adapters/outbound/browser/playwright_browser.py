@@ -8,6 +8,7 @@ import traceback
 from typing import Any, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
+from adapters.outbound.browser.accessibility_pass import audit_page
 from adapters.outbound.browser.navigation_guard import NavigationGuard
 from adapters.outbound.browser.playwright_session import (
     RunSlot,
@@ -19,6 +20,7 @@ from adapters.outbound.browser.playwright_session import (
 )
 from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED, resolve_links
 from ports.outbound.artifact_store import ArtifactStorePort
+from ports.outbound.axe import AxePort
 from ports.outbound.browser import BrowserPort
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.logger import StructuredLoggerPort
@@ -50,6 +52,7 @@ class PlaywrightBrowserAdapter(BrowserPort):
         logger: Optional[StructuredLoggerPort] = None,
         configured_concurrency: int = 2,
         max_browser_contexts: int = 2,
+        accessibility: Optional[AxePort] = None,
     ) -> None:
         """Store artifact persistence, capture bounds, and Chromium launch args."""
         self._artifact_store = artifact_store
@@ -61,6 +64,7 @@ class PlaywrightBrowserAdapter(BrowserPort):
         self._configured_concurrency = max(1, int(configured_concurrency))
         self._max_browser_contexts = max(1, int(max_browser_contexts))
         self._slots = RunSlotRegistry(self._max_browser_contexts, self._logger)
+        self._accessibility = accessibility
 
     async def capture_page(
         self,
@@ -142,11 +146,19 @@ class PlaywrightBrowserAdapter(BrowserPort):
                         "count": len(links.malformed),
                     },
                 )
+            # Snapshot first so nothing the scan triggers is reported as the page's.
+            console_snapshot = tuple(console_events)
+            network_snapshot = tuple(network_events)
+            audit = None
+            if request.run_accessibility and self._accessibility is not None:
+                stage = "accessibility"
+                audit = await audit_page(self._accessibility, page, request, self._logger)
             return BrowserEvidenceResult(
                 page_url=request.page_url,
                 dom_summary=dom_summary,
-                console_events=tuple(console_events),
-                network_events=tuple(network_events),
+                console_events=console_snapshot,
+                network_events=network_snapshot,
+                accessibility=audit,
                 discovered_links=links.links,
                 screenshot_ref=screenshot_ref,
                 truncated=truncated,

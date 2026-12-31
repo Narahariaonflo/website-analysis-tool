@@ -11,7 +11,8 @@ _KNOWN_KEYS = ("source", "target", "status", "class", "method")
 def parse_evidence_summary(summary: str) -> Dict[str, Any]:
     """Extract source/target/status/class/method tokens from a summary line."""
     fields: Dict[str, Any] = {}
-    for part in str(summary or "").split():
+    # Text from `selector=` on is page markup; its attributes are not fields.
+    for part in str(summary or "").split(" selector=", 1)[0].split():
         if "=" not in part:
             continue
         key, value = part.split("=", 1)

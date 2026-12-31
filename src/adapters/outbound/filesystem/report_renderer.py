@@ -58,11 +58,11 @@ class SimpleReportRenderer(ReportRendererPort):
                         f"- Category: `{finding.category}`",
                         f"- Severity: `{finding.severity.value}`",
                         f"- Scope: `{scope}`",
-                        f"- Description: {finding.description}",
+                        f"- Description: {_markdown_text(finding.description)}",
                         f"- Affected pages: `{len(urls)}`",
                         f"- Affected URL samples: {sample_text}",
                         f"- Evidence rows: `{len(finding.evidence)}`",
-                        f"- Evidence sample: {finding.evidence[0].summary}",
+                        f"- Evidence sample: {_markdown_text(finding.evidence[0].summary)}",
                         "- Full evidence remains in HTML details and JSON preview",
                         "",
                     ],
@@ -96,6 +96,11 @@ class SimpleReportRenderer(ReportRendererPort):
             f"<section><h2>Findings</h2><ul>{finding_items}</ul></section>"
             "</body></html>"
         )
+
+
+def _markdown_text(text: str) -> str:
+    """Keep page markup quoted in a finding from rendering as HTML."""
+    return text.replace("<", "&lt;")
 
 
 def _urls_for(finding: Finding, affected: dict) -> Sequence[str]:

@@ -180,6 +180,22 @@ Crawl-input limitation codes (`docs/11_Guardrails.md` §3.2):
 | `PLANNING_TIMEOUT` | The planning time budget ran out; the crawl plan is incomplete | `PARTIAL`, message `timeout during the analysis`; `FAILED` if nothing could be captured |
 | `MALFORMED_LINKS_SKIPPED` | A captured page had hrefs that are not valid URLs; they were not checked | Informational |
 
+Accessibility limitation codes (`docs/11_Guardrails.md` §3.3) when the accessibility agent is enabled:
+
+| Code | Meaning | Terminal effect |
+|---|---|---|
+| `ACCESSIBILITY_SCAN_UNAVAILABLE` | The vendored axe engine could not be loaded | `PARTIAL` (`{code}:{page_url}`) |
+| `ACCESSIBILITY_SCAN_TIMEOUT` | axe-core did not finish inside the scan budget | `PARTIAL` (`{code}:{page_url}`) |
+| `ACCESSIBILITY_SCAN_FAILED` | axe-core threw or returned an error during the page capture | `PARTIAL` (`{code}:{page_url}`) |
+| `ACCESSIBILITY_AUTOMATED_ONLY_NOT_MANUAL_WCAG` | Automated checks ran; report is not a manual WCAG conformance statement | Informational |
+| `ACCESSIBILITY_FRAMES_NOT_SCANNED` | iframe content was not audited (`iframes: false`) | Informational |
+| `ACCESSIBILITY_PAGE_NOT_FULLY_LOADED` | The page did not reach `load` before the scan | Informational |
+| `ACCESSIBILITY_BELOW_MINIMUM_IMPACT_OMITTED` | Violations below `ACCESSIBILITY_MINIMUM_IMPACT` were filtered from findings | Informational |
+| `ACCESSIBILITY_NEEDS_MANUAL_REVIEW:{rule}` | axe reported the rule in `incomplete` (needs human judgment) | Informational |
+| `ACCESSIBILITY_FINDINGS_TRUNCATED:{rule}` | More nodes matched than `ACCESSIBILITY_MAX_NODES_PER_RULE` | Informational |
+
+Accessibility findings use `category=accessibility`, axe `rule_id` as `signal`, `location` as the element selector, and evidence summaries of the form `rule=… impact=… selector=… snippet=… detail=…` (page-controlled text is masked before persistence).
+
 These codes describe audit coverage, never site defects. A malformed href itself is reported separately, as a `broken_link` finding titled `Malformed link`.
 
 Terminal successful/partial responses add `report`, `html_download`, and `markdown_download` links. For `FAILED`, `failure` contains safe `code` and `message`. Messages must not disclose internal network or policy details.

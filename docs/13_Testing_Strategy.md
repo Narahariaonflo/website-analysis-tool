@@ -180,7 +180,8 @@ The repository owns versioned local fixture sites:
 | `latency` | Deterministic DNS/TLS/TTFB/document and slow-resource thresholds |
 | `links` | Broken, malformed, redirect-chain, excluded links |
 | `console` | JS error, rejection, failed resource, warning |
-| `accessibility` | Known axe rule violations |
+| `accessibility` | Known axe rule violations (acceptance uses real Chromium + axe-core in `tests/acceptance/test_accessibility_axe.py`; snapshot browser tests do not run axe) |
+| `accessibility_clean` | Page shaped to pass common automated axe rules |
 | `security` | Mixed content/form/header issues and synthetic masked tokens |
 | `crawl` | Depth, duplicates, query variants, robots, sitemap, denied paths |
 | `slow_failure` | Timeout, reset, oversized response, partial availability |

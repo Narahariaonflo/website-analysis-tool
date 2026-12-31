@@ -74,6 +74,7 @@ class FindingAggregationService:
                             fingerprint=existing.fingerprint,
                             evidence=list(existing.evidence) + extra,
                             confidence=existing.confidence,
+                            location=existing.location,
                         )
                 for item in finding.evidence:
                     if item.page_url not in urls_by_fingerprint[key]:

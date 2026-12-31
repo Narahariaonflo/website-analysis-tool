@@ -15,6 +15,7 @@ from domain.value_objects.enums import (
     FailureClassification,
 )
 from domain.value_objects.scan import ScanPreferences
+from ports.outbound.results import AccessibilityAuditResult
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class PageEvidenceRef:
     discovered_links: Tuple[str, ...] = ()
     screenshot_ref: Optional[str] = None
     malformed_links: Tuple[str, ...] = ()
+    accessibility: Optional[AccessibilityAuditResult] = None
 
 
 @dataclass(frozen=True)

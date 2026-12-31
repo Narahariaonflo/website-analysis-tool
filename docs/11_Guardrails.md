@@ -134,6 +134,27 @@ Sitemaps:
 
 Not covered by `robots.txt` today: redirect destinations during HTML discovery and browser capture, link checks, header probes, and browser subresources. `Crawl-delay` is ignored. Link discovery still requests denied path prefixes (rule 6), which are excluded from the plan.
 
+### 3.3 Automated accessibility (axe-core)
+
+When the accessibility agent is enabled, axe-core **4.14.1** (vendored, MPL-2.0) runs once per captured page on the **same Playwright page** after DOM and screenshot capture. There is no second Chromium per page and no separate navigation.
+
+| Setting | Default | Rule |
+|---|---|---|
+| `ACCESSIBILITY_SCAN_TIMEOUT_SECONDS` | 20 | One asyncio budget per page for load wait + CDP isolated-world injection + `axe.run` |
+| `ACCESSIBILITY_LOAD_WAIT_SECONDS` | 5 | Bounded `load` wait before the scan; failure records `ACCESSIBILITY_PAGE_NOT_FULLY_LOADED` |
+| `ACCESSIBILITY_MAX_NODES_PER_RULE` | 10 | Violation nodes persisted per rule; overflow adds `ACCESSIBILITY_FINDINGS_TRUNCATED:{rule}` |
+| `ACCESSIBILITY_MINIMUM_IMPACT` | `minor` | Findings floor: `minor`, `moderate`, `serious`, or `critical` |
+
+Engine behaviour:
+
+1. Injection uses CDP `Page.createIsolatedWorld` so page CSP and hostile `window.axe` cannot block or forge results.
+2. Tags: `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, `best-practice`. Rule `no-autoplay-audio` is disabled (requires media preload).
+3. `iframes: false` — cross-frame content is not scanned; `frame-tested` becomes `ACCESSIBILITY_FRAMES_NOT_SCANNED`.
+4. Capture-stage scan failures return a structured `failure_code` on the evidence snapshot; the accessibility agent records `{code}:{page_url}` and the run is `PARTIAL` while other agents keep their findings.
+5. Every successful accessibility report includes `ACCESSIBILITY_AUTOMATED_ONLY_NOT_MANUAL_WCAG`. Descriptions state that findings are automated axe output, not a manual WCAG assessment.
+
+Manual checks still required: keyboard focus order and operability, screen-reader review, alt-text and label **quality**, captions/transcripts, reflow/zoom at 200%, motion preferences, and error-recovery UX.
+
 Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
 
 ---
@@ -149,6 +170,7 @@ Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run 
 | `PAGE_NAVIGATION_TIMEOUT_SECONDS` | 30 |
 | `HTTP_PROBE_TIMEOUT_SECONDS` | 10 |
 | `STANDARD_AGENT_TASK_TIMEOUT_SECONDS` | 60 |
+| `ACCESSIBILITY_SCAN_TIMEOUT_SECONDS` | 20 |
 | `LIGHTHOUSE_TIMEOUT_SECONDS` | 120 |
 | `PSI_TIMEOUT_SECONDS` | 20 |
 | `LLM_TIMEOUT_SECONDS` | 30 |

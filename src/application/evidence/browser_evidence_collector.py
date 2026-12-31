@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 from uuid import uuid4
 
+from application.evidence.accessibility_evidence import audit_to_json, mask_audit
 from application.resilience.retry import retry_async_operation
 from application.security.sensitive_data_masker import SensitiveDataMasker
 from domain.exceptions.errors import ValidationError
@@ -53,6 +54,7 @@ class BrowserEvidenceCollector:
         device_profile: DeviceProfile,
         capture_screenshot: bool,
         deadline_at: Optional[datetime] = None,
+        run_accessibility: bool = False,
     ) -> BrowserEvidenceResult:
         """Collect one page of evidence under screenshot budget controls."""
         screenshot_reservation: Optional[str] = None
@@ -80,6 +82,7 @@ class BrowserEvidenceCollector:
             device_profile=device_profile,
             capture_screenshot=capture_screenshot,
             deadline_at=deadline_at,
+            run_accessibility=run_accessibility,
         )
         masked = self._mask_result(raw)
         persisted = self._persist(tenant_id, run_id, masked)
@@ -109,6 +112,7 @@ class BrowserEvidenceCollector:
         device_profile: DeviceProfile,
         capture_screenshot: bool,
         deadline_at: Optional[datetime],
+        run_accessibility: bool,
     ) -> BrowserEvidenceResult:
         """Retry only classified retryable browser failures with jittered backoff."""
         attempt = {"n": 0}
@@ -122,6 +126,7 @@ class BrowserEvidenceCollector:
                 device_profile=device_profile,
                 capture_screenshot=capture_screenshot,
                 attempt=attempt["n"],
+                run_accessibility=run_accessibility,
             )
             try:
                 return await self._browser.capture_page(request)
@@ -153,9 +158,14 @@ class BrowserEvidenceCollector:
             raise ValidationError(last_error.describe()) from last_error
 
     def _mask_result(self, result: BrowserEvidenceResult) -> BrowserEvidenceResult:
-        """Mask DOM, console, network, and malformed-href text before persistence."""
+        """Mask DOM, console, network, href, and audit text before persistence."""
         return replace(
             result,
+            accessibility=(
+                None
+                if result.accessibility is None
+                else mask_audit(result.accessibility, self._masker)
+            ),
             dom_summary=self._masker.mask_text(result.dom_summary),
             console_events=tuple(
                 self._masker.mask_text(event) for event in result.console_events
@@ -184,8 +194,16 @@ class BrowserEvidenceCollector:
             f"{prefix}/console.txt",
             "\n".join(result.console_events),
         )
+        audit = result.accessibility
+        if audit is not None and audit.failure_code is None:
+            audit_ref = self._artifact_store.save_text(
+                f"{prefix}/accessibility.json",
+                audit_to_json(audit),
+            )
+            audit = replace(audit, artifact_ref=audit_ref)
         return replace(
             result,
             dom_artifact_ref=dom_ref,
             console_artifact_ref=console_ref,
+            accessibility=audit,
         )

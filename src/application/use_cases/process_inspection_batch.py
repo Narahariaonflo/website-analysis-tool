@@ -25,7 +25,7 @@ from application.orchestration.finding_aggregation import FindingAggregationServ
 from domain.entities.analysis_run import AnalysisRun, PageTarget
 from domain.entities.analysis_run_record import finding_to_record
 from domain.exceptions.errors import ValidationError
-from domain.value_objects.enums import AgentTaskStatus
+from domain.value_objects.enums import AgentKind, AgentTaskStatus
 from domain.value_objects.operational import CoverageStats
 from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.metrics import MetricsPort
@@ -203,6 +203,9 @@ class ProcessInspectionBatch:
                     device_profile=run.preferences.device_profile,
                     capture_screenshot=self._capture_screenshots,
                     deadline_at=deadline_at,
+                    run_accessibility=(
+                        AgentKind.ACCESSIBILITY in run.preferences.enabled_agents
+                    ),
                 )
             except ValidationError as exc:
                 async with lock:
@@ -233,6 +236,7 @@ class ProcessInspectionBatch:
                     discovered_links=captured.discovered_links,
                     screenshot_ref=captured.screenshot_ref,
                     malformed_links=captured.malformed_links,
+                    accessibility=captured.accessibility,
                 )
                 limitations.extend(captured.limitations)
                 if "SCREENSHOT_BUDGET_EXHAUSTED" in captured.limitations:

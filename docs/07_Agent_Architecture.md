@@ -16,7 +16,7 @@
 
 ## 1. Purpose and principles
 
-This document defines agent responsibilities, contracts, execution topology, browser-sharing rules, parallelism, retries, permissions, and failure isolation. Browser lifecycle (one Chromium per run; isolated context per page) and progress counters follow `tasks/intended-architecture.md`. Fixture Lighthouse/axe and unwired LLM are **gaps**, not the architecture.
+This document defines agent responsibilities, contracts, execution topology, browser-sharing rules, parallelism, retries, permissions, and failure isolation. Browser lifecycle (one Chromium per run; isolated context per page) and progress counters follow `tasks/intended-architecture.md`. Production axe-core runs in page capture when the accessibility agent is enabled; fixture Lighthouse and unwired LLM remain **gaps**, not the architecture.
 
 1. Agents are orchestrated workers, not an autonomous conversational swarm.
 2. The Orchestrator owns workflow state; agents cannot schedule arbitrary work.
@@ -158,7 +158,7 @@ Tool-specific agents may run separately when sharing a browser page would invali
 2. Device profile is fixed for a context.
 3. One component owns a mutable page handle at a time.
 4. Agents share immutable `PageEvidence` snapshots/references, not mutable page objects.
-5. Accessibility execution may use a coordinator-granted page lease through `AxePort`.
+5. Accessibility uses axe-core on the live capture page through `AxePort` (`AxeCoreScanner`); results are copied into immutable `PageEvidenceRef.accessibility` before agents run.
 6. Console and network listeners attach before navigation.
 7. Contexts close on run completion, cancellation by infrastructure, deadline, or fatal browser failure.
 8. Authenticated target sessions are forbidden in MVP; change requires HLD amendment and Security approval.
@@ -258,7 +258,7 @@ Required metrics:
 
 Rules:
 
-1. `BrowserPort`, `LighthousePort`, and `AxePort` remain interfaces until real production adapters are implemented.
+1. `BrowserPort`, `LighthousePort`, and `AxePort` remain interfaces; axe-core is implemented via `AxeCoreScanner`, Lighthouse remains a fixture/incomplete adapter.
 2. Placeholder/no-op adapters are forbidden.
 3. Domain/application code never imports tool or AI SDKs.
 4. Each agent module is independently testable through injected ports.

@@ -73,7 +73,7 @@ This file binds those runtime decisions. Historical HLD remains the source for u
 - Treating `PAGE_ANALYSIS_BATCH_SIZE` as `max_pages`.
 - Adaptive concurrency (no design, no code). Future work needs its own approved doc.
 - Fake 0–100 health score as the primary result (HLD `ScanSummary.health_score` is not shipped).
-- Treating fixture Lighthouse/axe, unwired LLM, or the JSON blob as fulfilling the architecture.
+- Treating fixture Lighthouse, unwired LLM, or the JSON blob as fulfilling the architecture. (axe-core is implemented; it does not replace manual accessibility review.)
 - Fabricated UI progress.
 
 ### Tools / DB (target architecture — gaps, not complete)
@@ -83,7 +83,7 @@ These stay in the architecture. Current code does **not** satisfy them. Implemen
 | Requirement | Target | Current status |
 |---|---|---|
 | Lighthouse | Real Lighthouse CLI (or equivalent production `LighthousePort`) | Fixture / mapping adapter — incomplete |
-| axe | Production axe-core (`AxePort`) | Fixture subset — incomplete |
+| axe | Production axe-core (`AxePort`) | `AxeCoreScanner` (vendored 4.14.1 in page capture) |
 | LLM | Wired `LlmAssistPort` for narrative/dedup assist only; deterministic fallback remains | Unwired (`llm=None`) |
 | robots.txt | Respected by default; override needs policy approval | Implemented for page selection; no override (`docs/11_Guardrails.md` §3.2) |
 | Sitemap | May add candidates; cannot bypass page/depth/policy | Implemented for same-origin XML sitemaps |
@@ -188,7 +188,7 @@ Remove or stop using `MAX_PAGES` as a silent API default. Omitted key ⇒ ceilin
 
 - Task matrix = planned pages × enabled agents (all eight unless the request disables some).
 - Coordinator: bounded in-flight, failure isolation, structured `AgentResult`, live progress callback on the event loop (do not persist from the worker thread pool).
-- Performance/a11y **ports** stay real. Mapping Lighthouse and fixture axe are **incomplete adapters**, not the architecture. Real CLI/axe-core need separate approved work. Assistive LLM stays a required port; current `llm=None` is unwired, not a design change.
+- Performance/a11y **ports** stay real. Lighthouse remains a fixture/incomplete adapter. axe-core is implemented via `AxeCoreScanner` on the capture page. Assistive LLM stays a required port; current `llm=None` is unwired, not a design change.
 - Broken-link probes under HTTP probe budget + process cache by normalized target.
 
 ### Aggregation / reports
@@ -223,7 +223,7 @@ Two tracks after this document is approved. Not a single sprint.
 | Gap | Target | Current | Rule |
 |---|---|---|---|
 | Lighthouse | Real `LighthousePort` | Fixture/incomplete | Separate work item |
-| axe | Production axe-core | Fixture/incomplete | Separate work item |
+| axe | Production axe-core | Implemented (`AxeCoreScanner`) | Done (2026-12-31) |
 | LLM | Wired `LlmAssistPort` | Unwired | Separate work item |
 | robots.txt | Default respect | Implemented for page selection | Redirect/link-check coverage open |
 | Sitemap | Candidates under limits | Implemented (XML) | — |
@@ -254,7 +254,7 @@ Do not skip steps. Do not start a later step until the previous is done (docs/co
 | 3 | Create implementation gap matrix | `tasks/implementation-gap-matrix.md` — intended vs current vs step |
 | 4 | Fix current report layer | Terminal state, COMPLETED vs PARTIAL, coverage, link classes, evidence merge, preview |
 | 5 | Fix browser lifecycle / runtime | One Chromium per run; enforce context cap; jittered retries; batch ≠ browser process |
-| 6 | Implement missing real tools | Separate approved items: Lighthouse, axe, LLM, robots.txt, sitemap |
+| 6 | Implement missing real tools | Separate approved items: Lighthouse, LLM, robots.txt, sitemap (axe-core done 2026-12-31) |
 | 7 | Database migration | DOC-08 normalized schema + RLS; replace JSON blob |
 | 8 | Performance / adaptive concurrency | **Later.** Out of this architecture until its own propose → document → approve |
 
@@ -280,5 +280,5 @@ Later architecture changes still follow §0: propose → document → approve �
 8. Secrets never logged or shown.
 9. Fail closed on SSRF/policy.
 10. No adaptive concurrency in this architecture.
-11. Lighthouse, axe, LLM, and DOC-08 schema remain required. Current fixture/unwired/blob status is incomplete. Do not mark them complete. Implement only via separate approved work items.
+11. Lighthouse, LLM, and DOC-08 schema remain incomplete (fixture/unwired/blob). axe-core is implemented. Do not mark Lighthouse/LLM/DOC-08 complete without separate approved work.
 12. Architecture changes: propose, document, approve, then implement. Historical HLD does not override this file on decisions changed here.
