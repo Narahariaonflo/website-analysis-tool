@@ -6,6 +6,8 @@ import time
 from typing import Callable, Dict, List, Set, Tuple
 
 from application.discovery import limitations as discovery_limitations
+from application.performance.lighthouse_sampling import select_lighthouse_pages
+from application.performance_limitations import PAGES_OMITTED_PREFIX
 from application.discovery.site_discovery import (
     SiteDiscoveryResult,
     SiteDiscoveryService,
@@ -16,7 +18,7 @@ from application.orchestration.discovery_batch_processor import DiscoveryBatchPr
 from application.orchestration.url_origin import url_origin
 from application.resilience.deadline import Deadline, DeadlineExceededError
 from domain.exceptions.errors import ValidationError
-from domain.value_objects.enums import RunState
+from domain.value_objects.enums import AgentKind, RunState
 from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.policy import TargetPolicyPort
 from ports.outbound.repository import ScanRepositoryPort
@@ -38,6 +40,7 @@ class PlanAnalysisRun:
         site_discovery: SiteDiscoveryService,
         planning_timeout_seconds: int,
         planning_policy: Callable[[Deadline], TargetPolicyPort],
+        max_lighthouse_pages_per_run: int,
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
@@ -50,6 +53,7 @@ class PlanAnalysisRun:
         self._site_discovery = site_discovery
         self._planning_timeout_seconds = planning_timeout_seconds
         self._planning_policy = planning_policy
+        self._max_lighthouse_pages = max_lighthouse_pages_per_run
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -107,6 +111,15 @@ class PlanAnalysisRun:
                     "planning_timeout_seconds": self._planning_timeout_seconds,
                 },
             )
+        if AgentKind.PERFORMANCE in run.preferences.enabled_agents:
+            measured, omitted = select_lighthouse_pages(
+                seed_url,
+                [page.url for page in plan.pages],
+                self._max_lighthouse_pages,
+            )
+            run.summary["lighthouse_measured_urls"] = list(measured)
+            if omitted:
+                limitations.append(f"{PAGES_OMITTED_PREFIX}{omitted}")
         run.summary["limitations"] = limitations
         run.summary["discovery_duration_ms"] = discovery_ms
         self._repository.save_run(run)

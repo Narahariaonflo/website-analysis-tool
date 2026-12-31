@@ -155,6 +155,25 @@ Engine behaviour:
 
 Manual checks still required: keyboard focus order and operability, screen-reader review, alt-text and label **quality**, captions/transcripts, reflow/zoom at 200%, motion preferences, and error-recovery UX.
 
+### 3.4 Sampled performance (Lighthouse)
+
+When the performance agent is enabled, ORCA measures **LCP**, **CLS**, and **INP** only where Lighthouse reports a numeric value. There are no invented performance scores.
+
+| Setting | Default | Rule |
+|---|---|---|
+| `LIGHTHOUSE_TIMEOUT_SECONDS` | 120 | One CLI subprocess budget per sampled page |
+| `MAX_LIGHTHOUSE_CALLS_PER_RUN` | 10 | Maximum sampled pages measured per run (seed first, then planned breadth-first order) |
+| `MAX_LIGHTHOUSE_TASKS_PER_RUN` | 1 | At most one Lighthouse CLI process at a time per worker |
+| `LIGHTHOUSE_CLI_COMMAND` | `npx` | Executable used to invoke Lighthouse (`npx --yes lighthouse …`) |
+
+Behaviour:
+
+1. Planning stores `lighthouse_measured_urls` on the run; omitted planned pages add informational `LIGHTHOUSE_PAGES_OMITTED:{count}`.
+2. The performance agent runs only on sampled URLs; other pages skip Lighthouse entirely.
+3. Lighthouse uses its own headless Chromium (serialized). Playwright capture continues to use one Chromium per run with parallel captures fixed at 2.
+4. Tool failures add `LIGHTHOUSE_AUDIT_FAILED:{code}:{page_url}`; the run may be `PARTIAL` while other agents finish. Budget denial and missing metrics are informational (`LIGHTHOUSE_BUDGET_EXHAUSTED`, `LIGHTHOUSE_NO_REPORTED_METRICS`).
+5. Raw Lighthouse JSON is persisted under the run artifact prefix when an audit completes.
+
 Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
 
 ---

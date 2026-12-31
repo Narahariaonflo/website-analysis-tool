@@ -14,6 +14,10 @@ from application.discovery.limitations import (
     PLANNING_TIMEOUT,
     ROBOTS_TXT_DISALLOWS_SEED,
 )
+from application.performance_limitations import (
+    INFORMATIONAL_PERFORMANCE_LIMITATIONS,
+    INFORMATIONAL_PERFORMANCE_PREFIXES,
+)
 from application.orchestration.inspection_batch_store import load_batches
 from domain.entities.analysis_run import AnalysisRun
 from domain.entities.inspection_batch import COMPLETED, InspectionBatch
@@ -31,7 +35,7 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "MAX_DEPTH_REACHED",
         MALFORMED_LINKS_SKIPPED,
     },
-) | INFORMATIONAL_DISCOVERY_LIMITATIONS | INFORMATIONAL_ACCESSIBILITY_LIMITATIONS
+) | INFORMATIONAL_DISCOVERY_LIMITATIONS | INFORMATIONAL_ACCESSIBILITY_LIMITATIONS | INFORMATIONAL_PERFORMANCE_LIMITATIONS
 TIMEOUT_LIMITATIONS = frozenset(
     {"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT", PLANNING_TIMEOUT},
 )
@@ -69,6 +73,7 @@ def decide_terminal_outcome(
         for item in limitations
         if item not in INFORMATIONAL_LIMITATIONS
         and not item.startswith(INFORMATIONAL_ACCESSIBILITY_PREFIXES)
+        and not item.startswith(INFORMATIONAL_PERFORMANCE_PREFIXES)
     ]
     has_timeout = any(item in TIMEOUT_LIMITATIONS for item in limitations)
     has_gap = bool(

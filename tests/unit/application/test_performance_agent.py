@@ -1,6 +1,7 @@
 """Unit tests for performance agent defaults and thresholds."""
 
 from application.agent_services.performance_agent import PerformanceAgentService
+from application.limit_services.cost_governor import InMemoryCostGovernor
 from application.agents.contracts import AgentTask
 from domain.entities.analysis_run import PageTarget
 from domain.value_objects.enums import AgentKind, AgentTaskStatus
@@ -11,7 +12,7 @@ from ports.outbound.results import LighthouseAuditResult
 class FakeLighthouse:
     """Return fixture Lighthouse metrics."""
 
-    def run_audit(self, url: str) -> LighthouseAuditResult:
+    def run_audit(self, url: str, **_: object) -> LighthouseAuditResult:
         """Return a threshold-breaching LCP metric."""
         return LighthouseAuditResult(
             page_url=url,
@@ -22,9 +23,16 @@ class FakeLighthouse:
 
 def test_performance_agent_flags_threshold_and_keeps_psi_off() -> None:
     """PSI remains disabled by default while Lighthouse breaches are reported."""
+    governor = InMemoryCostGovernor(
+        max_pages=10,
+        max_depth=2,
+        resource_limits={"lighthouse_calls": 10},
+        policy_version="test",
+    )
     agent = PerformanceAgentService(
         lighthouse=FakeLighthouse(),
         thresholds={"largest_contentful_paint": 2500},
+        cost_governor=governor,
         psi_enabled=False,
     )
     result = agent.execute(

@@ -18,6 +18,7 @@ from application.security.sensitive_data_masker import SensitiveDataMasker
 from adapters.outbound.network.simple_header_probe import SimpleHeaderProbeAdapter
 from config.settings import Settings
 from domain.value_objects.enums import AgentKind
+from ports.outbound.cost_governor import CostGovernorPort
 from ports.outbound.lighthouse import LighthousePort
 from ports.outbound.logger import StructuredLoggerPort
 
@@ -28,6 +29,7 @@ def build_agent_handlers(
     masker: SensitiveDataMasker,
     settings: Settings,
     lighthouse: LighthousePort,
+    cost_governor: CostGovernorPort,
     logger: StructuredLoggerPort,
     link_cache: CachedLinkCheck,
 ) -> dict:
@@ -50,6 +52,7 @@ def build_agent_handlers(
         AgentKind.PERFORMANCE: PerformanceAgentService(
             lighthouse=lighthouse,
             thresholds=settings.performance_thresholds,
+            cost_governor=cost_governor,
             psi_enabled=settings.psi_enabled,
         ).execute,
         AgentKind.LATENCY: LatencyAgentService(

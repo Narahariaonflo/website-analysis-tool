@@ -86,6 +86,7 @@ class LighthouseAuditResult:
     page_url: str
     metrics: Mapping[str, float] = field(default_factory=dict)
     artifact_ref: Optional[str] = None
+    lighthouse_version: Optional[str] = None
 
 
 @dataclass(frozen=True)

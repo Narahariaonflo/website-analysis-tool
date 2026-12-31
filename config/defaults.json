@@ -70,9 +70,14 @@
     "(?i)(password\\s*[=:]\\s*)(\\S+)"
   ],
   "psi_enabled": false,
+  "lighthouse_timeout_seconds": 120,
+  "max_lighthouse_calls_per_run": 10,
+  "max_lighthouse_tasks_per_run": 1,
+  "lighthouse_cli_command": "npx",
   "performance_thresholds": {
     "largest_contentful_paint": 2500,
-    "total_blocking_time": 200
+    "cumulative_layout_shift": 0.1,
+    "interaction_to_next_paint": 200
   },
   "latency_thresholds_ms": {
     "ttfb": 800,
