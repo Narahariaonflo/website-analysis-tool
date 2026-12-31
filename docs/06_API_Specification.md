@@ -260,7 +260,15 @@ The implemented JSON preview groups findings by agent. Each item includes:
 | `page_url` | First affected page (compat) |
 | `affected_url_count` | Distinct affected pages |
 | `affected_url_samples` | Representative affected URLs (`REPORT_AFFECTED_URL_SAMPLE_SIZE`) |
-| `location` | Element hint or snippet (selector, landmark). Not a repository path. |
+| `location` | Element hint or snippet (selector, landmark). Not a repository path. Merged dedup rows join distinct hints with ` \| `. |
+| `classification` | `reproduced_defect`, `direct_observation`, `rule_based`, `heuristic_judgement`, `ai_recommendation`, or `unverified_observation` |
+| `verification_status` | `verified`, `unverified`, or `not_applicable` for automated confirmation (not a score) |
+| `screenshot_ref` | Optional finding-level screenshot artifact id when capture stored one |
+| `reproduction_steps` | Operator steps to confirm on the public site |
+| `business_impact` | Plain-language user/business effect when known |
+| `technical_impact` | Technical symptom summary (often mirrors primary evidence) |
+| `recommended_fix` | Practical remediation guidance when known |
+| `detection_method` | Tool or check that produced the finding (e.g. `axe_rule:…`, `http_link_probe`) |
 | `evidence` | **All** evidence rows (`kind`, `page_url`, `summary`, optional `artifact_ref`, plus parsed `target_url` / `status_code` / `classification` when present) |
 | `evidence_summary` | First evidence summary (compat; not a substitute for `evidence`) |
 

@@ -38,6 +38,25 @@ class EvidenceKind(str, Enum):
     TOOL_OUTPUT = "tool_output"
 
 
+class FindingClassification(str, Enum):
+    """How the finding was produced (not a severity or score)."""
+
+    REPRODUCED_DEFECT = "reproduced_defect"
+    DIRECT_OBSERVATION = "direct_observation"
+    RULE_BASED = "rule_based"
+    HEURISTIC_JUDGEMENT = "heuristic_judgement"
+    AI_RECOMMENDATION = "ai_recommendation"
+    UNVERIFIED_OBSERVATION = "unverified_observation"
+
+
+class VerificationStatus(str, Enum):
+    """Whether automated checks confirmed the issue."""
+
+    VERIFIED = "verified"
+    UNVERIFIED = "unverified"
+    NOT_APPLICABLE = "not_applicable"
+
+
 class DeviceProfile(str, Enum):
     """Supported scan device profiles."""
 

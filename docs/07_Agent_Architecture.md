@@ -129,6 +129,8 @@ Port adapters translate vendor-native responses/exceptions into these contracts.
 
 ## 5. Evidence and finding rules
 
+Each `Finding` carries evidence rows plus optional operator-facing fields: `screenshot_ref`, `reproduction_steps`, `business_impact`, `technical_impact`, `recommended_fix`, `detection_method`, and `verification_status`. Classify production with `classification` (`reproduced_defect`, `direct_observation`, `rule_based`, `heuristic_judgement`, `ai_recommendation`, `unverified_observation`). Aggregation deduplicates by `fingerprint`, merges evidence and affected URLs, and joins distinct `location` hints without inventing scores.
+
 1. An agent must not return a finding without at least one evidence item.
 2. Evidence contains `evidence_id`, kind, affected URL, sanitized summary, and optional artifact reference.
 3. Raw console, DOM, header, or asset content is sanitized before persistence.

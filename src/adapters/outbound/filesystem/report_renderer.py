@@ -52,21 +52,7 @@ class SimpleReportRenderer(ReportRendererPort):
                 sample_text = ", ".join(f"`{url}`" for url in samples)
                 if extra > 0:
                     sample_text += f" (+{extra} more in structured details)"
-                lines.extend(
-                    [
-                        f"### {finding.title}",
-                        f"- Category: `{finding.category}`",
-                        f"- Severity: `{finding.severity.value}`",
-                        f"- Scope: `{scope}`",
-                        f"- Description: {_markdown_text(finding.description)}",
-                        f"- Affected pages: `{len(urls)}`",
-                        f"- Affected URL samples: {sample_text}",
-                        f"- Evidence rows: `{len(finding.evidence)}`",
-                        f"- Evidence sample: {_markdown_text(finding.evidence[0].summary)}",
-                        "- Full evidence remains in HTML details and JSON preview",
-                        "",
-                    ],
-                )
+                lines.extend(_markdown_finding_meta(finding, scope, len(urls), sample_text))
         else:
             lines.append("No findings are available yet for this run.")
         return "\n".join(lines)
@@ -101,6 +87,47 @@ class SimpleReportRenderer(ReportRendererPort):
 def _markdown_text(text: str) -> str:
     """Keep page markup quoted in a finding from rendering as HTML."""
     return text.replace("<", "&lt;")
+
+
+def _markdown_finding_meta(
+    finding: Finding,
+    scope: str,
+    url_count: int,
+    sample_text: str,
+) -> list[str]:
+    """Render extended finding fields when present (no layout redesign)."""
+    lines = [
+        f"### {finding.title}",
+        f"- Category: `{finding.category}`",
+        f"- Severity: `{finding.severity.value}`",
+        f"- Scope: `{scope}`",
+        f"- Classification: `{finding.classification.value}`",
+        f"- Verification: `{finding.verification_status.value}`",
+        f"- Description: {_markdown_text(finding.description)}",
+        f"- Affected pages: `{url_count}`",
+        f"- Affected URL samples: {sample_text}",
+        f"- Location: `{finding.location}`" if finding.location else "",
+        f"- Evidence rows: `{len(finding.evidence)}`",
+        f"- Evidence sample: {_markdown_text(finding.evidence[0].summary)}",
+    ]
+    optional = (
+        ("Screenshot ref", finding.screenshot_ref),
+        ("Reproduction", finding.reproduction_steps),
+        ("Business impact", finding.business_impact),
+        ("Technical impact", finding.technical_impact),
+        ("Recommended fix", finding.recommended_fix),
+        ("Detection method", finding.detection_method),
+    )
+    for label, value in optional:
+        if value:
+            lines.append(f"- {label}: {_markdown_text(str(value))}")
+    lines.extend(
+        [
+            "- Full evidence remains in HTML details and JSON preview",
+            "",
+        ],
+    )
+    return [line for line in lines if line]
 
 
 def _urls_for(finding: Finding, affected: dict) -> Sequence[str]:
@@ -225,12 +252,29 @@ def _html_finding(run: AnalysisRun, finding: Finding, sample_size: int) -> str:
         f"<li>{escape(item.page_url)} — {escape(item.summary)}</li>"
         for item in finding.evidence
     )
+    meta = (
+        f"<br>Classification: {escape(finding.classification.value)}"
+        f"<br>Verification: {escape(finding.verification_status.value)}"
+    )
+    if finding.location:
+        meta += f"<br>Location: {escape(finding.location)}"
+    for label, value in (
+        ("Screenshot", finding.screenshot_ref),
+        ("Reproduction", finding.reproduction_steps),
+        ("Business impact", finding.business_impact),
+        ("Technical impact", finding.technical_impact),
+        ("Recommended fix", finding.recommended_fix),
+        ("Detection", finding.detection_method),
+    ):
+        if value:
+            meta += f"<br>{escape(label)}: {escape(str(value))}"
     return (
         "<li><strong>"
         f"{escape(finding.title)}</strong> "
         f"({escape(finding.category)}, {escape(finding.severity.value)}"
         f", {escape(str(scope))})"
         f"<br>{escape(finding.description)}"
+        f"{meta}"
         f"<br>Affected pages: {len(urls)}"
         f"<br>Affected URL samples: {sample_text}"
         "<details><summary>All affected URLs and evidence</summary>"
