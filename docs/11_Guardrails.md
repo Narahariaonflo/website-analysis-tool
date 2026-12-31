@@ -68,7 +68,7 @@ Default increases require Architecture, Security, Product, and Platform approval
 | `SITEMAP_MAX_DOCUMENTS` | 20 (`0` disables sitemaps) | — |
 | `SITEMAP_MAX_DEPTH` | 2 (index nesting) | — |
 | `SITEMAP_MAX_URLS` | 200 | — |
-| `SITEMAP_TIMEOUT_SECONDS` | 60 (whole sitemap walk) | — |
+| `SITEMAP_TIMEOUT_SECONDS` | 60 (no new sitemap starts after it) | — |
 
 Rules:
 
@@ -116,7 +116,7 @@ Planning reads `/robots.txt` on the seed origin, then sitemaps, before it discov
 | Redirect refused by Target Policy | Same as unreachable (`ROBOTS_TXT_BLOCKED`). |
 | Submitted URL disallowed | Nothing is crawled or captured; the run is `FAILED` (`ROBOTS_TXT_DISALLOWS_SEED`). |
 
-`robots.txt` redirects may leave the origin; Target Policy still applies. Each request is limited to `HTTP_PROBE_TIMEOUT_SECONDS` and `MAX_REDIRECTS_PER_NAVIGATION`, and retried under the shared retry policy.
+`robots.txt` redirects may leave the origin; Target Policy still applies. Each fetch of `robots.txt` or a sitemap follows at most `MAX_REDIRECTS_PER_NAVIGATION` redirects under one `HTTP_PROBE_TIMEOUT_SECONDS` deadline covering every hop, headers and body; DNS resolution and the connect attempt are bounded separately. It is retried under the shared retry policy. `SITEMAP_TIMEOUT_SECONDS` is checked before each sitemap, so the walk can exceed it by one sitemap's attempts.
 
 Sitemaps:
 

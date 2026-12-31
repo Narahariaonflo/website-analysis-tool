@@ -2,56 +2,45 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from adapters.outbound.network.connection_guard import ConnectionGuard
 from adapters.outbound.network.http_document_fetcher import HttpDocumentFetcher
 from ports.outbound.document_fetch import FETCH_FAILED, TOO_MANY_REDIRECTS
 from ports.outbound.errors import OutboundOperationError
+from tests.support.drip_server import drip_server
 from tests.support.ssrf_sites import loopback_policy
 
 
-class _Drip:
-    """A response that never finishes and takes a second per byte."""
-
-    status = 200
-    length = None
-
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __enter__(self) -> "_Drip":
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        return None
-
-    def read1(self, _size: int) -> bytes:
-        self.now += 1.0
-        return b"x"
-
-
-class _AllowGuard:
-    def check_url(self, url: str) -> None:
-        return None
-
-
-def test_slow_drip_is_cut_at_the_deadline() -> None:
-    """Per-socket timeouts alone would never end this read."""
-    drip = _Drip()
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        b"HTTP/1.1 200 OK\r\nX-Slow: ",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
+        b"HTTP/1.1 404 Not Found\r\nX-Slow: ",
+        b"HTTP/1.1 ",
+    ],
+    ids=["headers", "sized-body", "unsized-body", "error-headers", "status-line"],
+)
+def test_one_deadline_covers_headers_and_body(prefix: bytes) -> None:
+    """A trickling server is cut off, never read as a complete document."""
     fetcher = HttpDocumentFetcher(
-        _AllowGuard(),
+        ConnectionGuard(loopback_policy(1)),
         "orca",
-        timeout_seconds=5,
+        timeout_seconds=1,
         max_redirects=0,
-        opener=lambda _request, timeout: drip,
-        clock=lambda: drip.now,
     )
-    with pytest.raises(OutboundOperationError) as raised:
-        fetcher.fetch("http://example.com/robots.txt", 1_000, lambda _url: True)
+    started = time.monotonic()
+
+    with drip_server(prefix) as origin, pytest.raises(OutboundOperationError) as raised:
+        fetcher.fetch(f"{origin}/robots.txt", 1_000, lambda _url: True)
+
     assert raised.value.code == FETCH_FAILED
     assert raised.value.retryable
-    assert drip.now <= 7
+    assert time.monotonic() - started < 3
 
 
 def test_redirect_loop_is_bounded(bare_sites) -> None:

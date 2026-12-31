@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 
 _PRODUCT_TOKEN = re.compile(r"[A-Za-z_-]+")
 _PERCENT_OCTET = re.compile(r"%([0-9A-Fa-f]{2})")
+_WILDCARD_RUN = re.compile(r"\*{2,}")
 _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _KEEP_UNQUOTED = "!#$%&'()*+,/:;=?@[]"
 _ANY_AGENT = "*"
@@ -50,8 +51,10 @@ class RobotsRules:
             elif key in {"allow", "disallow"}:
                 in_rules = True
                 if value:
+                    # Runs of "*" mean one "*" and would otherwise cost time per URL.
+                    pattern = _WILDCARD_RUN.sub("*", _canonical(value))
                     for agent in agents:
-                        groups[agent].append((key == "allow", _canonical(value)))
+                        groups[agent].append((key == "allow", pattern))
             elif key == "sitemap" and value:
                 sitemaps.append(value)
         token = product_token(user_agent)

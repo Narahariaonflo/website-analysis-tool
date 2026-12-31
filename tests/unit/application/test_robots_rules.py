@@ -108,3 +108,13 @@ def test_robots_txt_itself_is_always_allowed_and_sitemaps_are_unique() -> None:
 def test_non_robots_content_allows_everything(junk: str) -> None:
     """A catch-all HTML page served as robots.txt has no rules."""
     assert _allows(junk, "/page")
+
+
+def test_wildcard_runs_are_collapsed() -> None:
+    """A long run of ``*`` must not cost time on every URL."""
+    rules = RobotsRules.parse(
+        "User-agent: *\nDisallow: /a" + "*" * 100_000 + "b\n",
+        AGENT,
+    )
+    assert rules.rules == ((False, "/a*b"),)
+    assert not rules.allows(_url("/a-b"))
