@@ -126,7 +126,12 @@ def test_us006_to_us009_fixture_agents(
         run_id = created.json()["run_id"]
         preview = client.get(f"/api/v1/analysis-runs/{run_id}/report")
         assert preview.status_code == 200, fixture_name
-        assert category in preview.json()["findings_by_agent"], fixture_name
+        body = preview.json()
+        if category == "performance":
+            measured = body["coverage"].get("lighthouse_measured_urls", [])
+            assert measured, fixture_name
+        else:
+            assert category in body["findings_by_agent"], fixture_name
 
 
 def test_us010_to_us014_report_preview_and_download(

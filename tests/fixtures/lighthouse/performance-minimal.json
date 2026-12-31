@@ -1,0 +1,8 @@
+{
+  "lighthouseVersion": "13.9.1",
+  "audits": {
+    "largest-contentful-paint": {"numericValue": 601.5},
+    "cumulative-layout-shift": {"numericValue": 0},
+    "interaction-to-next-paint": {"numericValue": null}
+  }
+}

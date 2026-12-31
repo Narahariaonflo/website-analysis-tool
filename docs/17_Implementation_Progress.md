@@ -32,7 +32,7 @@ Delivery sequence: (1) lock architecture — done (2) docs (3) gap matrix (4) re
 | Target architecture | Locked |
 | Numbered docs vs intended architecture | Aligning (this update) |
 | Local/Docker pipeline | Runnable: plan → 20-page batches → eight agents → HTML/MD |
-| Lighthouse | Fixture/incomplete — step 6 |
+| Lighthouse | Sampled Lighthouse CLI (LCP/CLS/INP); step 6 Lighthouse item done |
 | axe | Fixture/incomplete — step 6 |
 | LLM | Unwired — step 6 |
 | robots.txt / sitemap | Implemented for page selection (step 6, first item) — `docs/11_Guardrails.md` §3.2. Gaps: redirects and link checks are not robots-checked; no `Crawl-delay`; XML sitemaps only |
@@ -154,7 +154,7 @@ All planned product/engineering docs are written and approved:
 | Console | `ConsoleAgentService` | Uses captured browser evidence |
 | Broken Link | `BrokenLinkAgentService` | `HttpLinkCheckAdapter` (HEAD then GET when HEAD is non-success; 404/410 confirmed broken only on final response) |
 | Accessibility | `AccessibilityAgentService` | **axe-core 4.14.1** in page capture (`AxeCoreScanner`); automated only, not manual WCAG |
-| Performance | `PerformanceAgentService` | **Mapping Lighthouse adapter** (fixture metrics; not real Lighthouse CLI) |
+| Performance | `PerformanceAgentService` | **Lighthouse CLI adapter** (sampled pages; LCP/CLS/INP only when reported) |
 | Latency | `LatencyAgentService` | `SimpleHeaderProbeAdapter` + config thresholds |
 | Security | `SecurityAgentService` | Header probe + regex secret scan + masking |
 

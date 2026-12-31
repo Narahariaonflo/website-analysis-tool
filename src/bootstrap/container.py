@@ -9,7 +9,7 @@ from typing import Optional, Tuple
 from adapters.inbound.jobs.inline_launcher import InlineJobLauncher
 from adapters.inbound.jobs.threaded_launcher import ThreadedJobLauncher
 from adapters.outbound.analysis.axe_core_scanner import AxeCoreScanner
-from adapters.outbound.analysis.threshold_lighthouse import MappingLighthouseAdapter
+from adapters.outbound.analysis.lighthouse_cli import LighthouseCliAdapter
 from adapters.outbound.browser.playwright_browser import PlaywrightBrowserAdapter
 from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
 from adapters.outbound.filesystem.report_renderer import SimpleReportRenderer
@@ -61,14 +61,6 @@ from ports.outbound.lighthouse import LighthousePort
 from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.metrics import MetricsPort
 from ports.outbound.repository import ScanRepositoryPort
-
-
-_FIXTURE_LIGHTHOUSE_METRICS = {
-    "/performance/": {
-        "largest_contentful_paint": 4000.0,
-        "total_blocking_time": 400.0,
-    },
-}
 
 
 @dataclass
@@ -149,27 +141,32 @@ class Container:
         report_renderer = SimpleReportRenderer(
             affected_url_sample_size=settings.report_affected_url_sample_size,
         )
+        retry_policy = RetryPolicy(
+            max_retries=settings.max_retries_per_operation,
+            base_delay_ms=settings.retry_base_delay_ms,
+            max_delay_ms=settings.retry_max_delay_ms,
+            jitter_ratio=settings.retry_jitter_ratio,
+        )
+        selected_lighthouse = lighthouse or LighthouseCliAdapter(
+            target_policy=target_policy,
+            artifact_store=artifact_store,
+            settings=settings.performance,
+            retry_policy=retry_policy,
+        )
         coordinator = AgentExecutionCoordinator(
             agents=build_agent_handlers(
                 target_policy=target_policy,
                 header_probe=network.header_probe,
                 masker=masker,
                 settings=settings,
-                lighthouse=lighthouse or MappingLighthouseAdapter(
-                    _FIXTURE_LIGHTHOUSE_METRICS,
-                ),
+                lighthouse=selected_lighthouse,
+                cost_governor=cost_governor,
                 logger=logger,
                 link_cache=link_cache,
             ),
             logger=logger,
             metrics=metrics,
             max_in_flight=settings.max_agent_tasks_in_flight_per_run,
-        )
-        retry_policy = RetryPolicy(
-            max_retries=settings.max_retries_per_operation,
-            base_delay_ms=settings.retry_base_delay_ms,
-            max_delay_ms=settings.retry_max_delay_ms,
-            jitter_ratio=settings.retry_jitter_ratio,
         )
         validate_analysis_run = ValidateAnalysisRun(
             repository=repository,
@@ -220,6 +217,7 @@ class Container:
                 logger,
                 written_url=crawl_planner.written_url,
             ),
+            max_lighthouse_pages_per_run=settings.performance.max_lighthouse_pages_per_run,
         )
         process_inspection_batch = ProcessInspectionBatch(
             repository=repository,

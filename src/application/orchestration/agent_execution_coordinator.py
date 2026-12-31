@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import Callable, Mapping, Optional, Sequence, Tuple
+from typing import Callable, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from application.agents.contracts import (
     AgentFailure,
@@ -52,21 +52,33 @@ class AgentExecutionCoordinator:
         evidence_by_url: Mapping[str, PageEvidenceRef],
         deadline_at: Optional[datetime] = None,
         on_task_finished: Optional[Callable[[AgentResult], None]] = None,
+        lighthouse_sample_urls: Optional[FrozenSet[str]] = None,
     ) -> Tuple[AgentResult, ...]:
         """Run the enabled agent matrix and return structured results."""
-        tasks = [
-            AgentTask(
-                run_id=run_id,
-                tenant_id=tenant_id,
-                agent_name=agent_name,
-                page_target=page,
-                scan_preferences=preferences,
-                page_evidence=evidence_by_url.get(page.url),
-            )
-            for page in pages
-            for agent_name in sorted(preferences.enabled_agents, key=lambda item: item.value)
-            if agent_name in self._agents
-        ]
+        tasks = []
+        for page in pages:
+            for agent_name in sorted(
+                preferences.enabled_agents,
+                key=lambda item: item.value,
+            ):
+                if agent_name not in self._agents:
+                    continue
+                if (
+                    agent_name is AgentKind.PERFORMANCE
+                    and lighthouse_sample_urls is not None
+                    and page.url not in lighthouse_sample_urls
+                ):
+                    continue
+                tasks.append(
+                    AgentTask(
+                        run_id=run_id,
+                        tenant_id=tenant_id,
+                        agent_name=agent_name,
+                        page_target=page,
+                        scan_preferences=preferences,
+                        page_evidence=evidence_by_url.get(page.url),
+                    ),
+                )
         semaphore = asyncio.Semaphore(self._max_in_flight)
         notify_lock = asyncio.Lock()
         loop = asyncio.get_running_loop()

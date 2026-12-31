@@ -180,6 +180,17 @@ Crawl-input limitation codes (`docs/11_Guardrails.md` §3.2):
 | `PLANNING_TIMEOUT` | The planning time budget ran out; the crawl plan is incomplete | `PARTIAL`, message `timeout during the analysis`; `FAILED` if nothing could be captured |
 | `MALFORMED_LINKS_SKIPPED` | A captured page had hrefs that are not valid URLs; they were not checked | Informational |
 
+Performance limitation codes (`docs/11_Guardrails.md` §3.4) when the performance agent is enabled:
+
+| Code | Meaning | Terminal effect |
+|---|---|---|
+| `LIGHTHOUSE_PAGES_OMITTED:{count}` | More pages were planned than the Lighthouse sample budget | Informational |
+| `LIGHTHOUSE_BUDGET_EXHAUSTED` | Cost governor denied another Lighthouse reservation | Informational |
+| `LIGHTHOUSE_NO_REPORTED_METRICS` | Lighthouse completed but reported no numeric LCP/CLS/INP | Informational |
+| `LIGHTHOUSE_AUDIT_FAILED:{code}:{page_url}` | Lighthouse CLI could not produce an audit for that page | `PARTIAL` |
+
+`scan_coverage` includes `lighthouse_measured_urls` listing pages that received a Lighthouse measurement.
+
 Accessibility limitation codes (`docs/11_Guardrails.md` §3.3) when the accessibility agent is enabled:
 
 | Code | Meaning | Terminal effect |

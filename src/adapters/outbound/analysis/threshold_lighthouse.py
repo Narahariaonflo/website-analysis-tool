@@ -17,7 +17,14 @@ class MappingLighthouseAdapter(LighthousePort):
             url: dict(metrics) for url, metrics in metrics_by_url.items()
         }
 
-    def run_audit(self, url: str) -> LighthouseAuditResult:
+    def run_audit(
+        self,
+        url: str,
+        *,
+        tenant_id: str = "",
+        run_id: str = "",
+        device_profile: str = "desktop",
+    ) -> LighthouseAuditResult:
         """Return normalized metrics for the requested URL or path token."""
         metrics = dict(self._metrics_by_url.get(url, {}))
         if not metrics:

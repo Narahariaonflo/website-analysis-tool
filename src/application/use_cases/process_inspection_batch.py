@@ -108,6 +108,11 @@ class ProcessInspectionBatch:
         results = ()
         if usable:
             planned = [page for page in pages if page.url in usable]
+            lighthouse_sample = (
+                frozenset(str(url) for url in run.summary["lighthouse_measured_urls"])
+                if "lighthouse_measured_urls" in run.summary
+                else None
+            )
             results = await self._coordinator.execute(
                 tenant_id=tenant_id,
                 run_id=run_id,
@@ -120,6 +125,7 @@ class ProcessInspectionBatch:
                     result.status,
                     self._repository,
                 ),
+                lighthouse_sample_urls=lighthouse_sample or None,
             )
         agent_ms = int((time.perf_counter() - agent_started) * 1000)
         if any(result.status is AgentTaskStatus.SKIPPED for result in results):

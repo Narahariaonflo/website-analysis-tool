@@ -154,6 +154,7 @@ def _plan_use_case(
         planning_timeout_seconds=300,
         site_discovery=OpenSiteDiscovery(),
         planning_policy=lambda _deadline: policy,
+        max_lighthouse_pages_per_run=2,
     )
 
 

@@ -67,6 +67,9 @@ def build_scan_coverage(run: AnalysisRun, batch_size: int) -> Dict[str, Any]:
         "site": site,
         "current_batch": current_batch,
         "limitations": limitations,
+        "lighthouse_measured_urls": [
+            str(item) for item in run.summary.get("lighthouse_measured_urls", [])
+        ],
         "timeouts": {
             "batch": "RUN_TIMEOUT" in limitations,
             "website": "WEBSITE_RUN_TIMEOUT" in limitations,
