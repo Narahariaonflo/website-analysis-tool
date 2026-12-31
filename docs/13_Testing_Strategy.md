@@ -177,6 +177,8 @@ The repository owns versioned local fixture sites:
 | `healthy` | Valid baseline with no intentional high findings |
 | `seo_html` | Missing title/canonical/meta description, skipped heading levels, incomplete Open Graph, missing image alt (SEO), no structured data |
 | `seo_rich` | Core SEO/social/JSON-LD signals present (no intentional SEO gaps) |
+| `content_sparse` | Sparse copy; missing contact/CTA; repeated boilerplate; trust link gaps |
+| `content_trust_rich` | Value proposition, contact, policy, social-proof links, CTA, labeled form |
 | `performance` | Fixed slow/large resources and metric thresholds |
 | `latency` | Deterministic DNS/TLS/TTFB/document and slow-resource thresholds |
 | `links` | Broken, malformed, redirect-chain, excluded links |

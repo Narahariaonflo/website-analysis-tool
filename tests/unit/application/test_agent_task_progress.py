@@ -237,7 +237,7 @@ def test_get_run_status_exposes_site_and_current_batch_fields() -> None:
         "tenant-a",
         run.run_id,
     )
-    assert status.progress.agent_tasks_planned == 800
+    assert status.progress.agent_tasks_planned == 100 * len(AgentKind)
     assert status.progress.agent_tasks_completed == 296
     assert status.progress.current_batch_agent_tasks_planned == 160
     assert status.progress.current_batch_agent_tasks_completed == 136

@@ -56,6 +56,7 @@ class AgentKind(str, Enum):
     BROKEN_LINK = "broken_link"
     SECURITY = "security"
     CONSOLE = "console"
+    HEURISTICS = "heuristics"
 
 
 class AgentTaskStatus(str, Enum):

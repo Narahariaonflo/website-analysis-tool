@@ -18,6 +18,19 @@
         "No structured data detected"
       ]
     },
+    "content_sparse": {
+      "stories": ["US-006"],
+      "expected_categories": ["content", "trust", "conversion"]
+    },
+    "content_trust_rich": {
+      "stories": ["US-006"],
+      "unexpected_titles": [
+        "Unclear or missing value proposition signals",
+        "Missing contact information signals",
+        "Missing or unclear call to action",
+        "Form inputs without labels"
+      ]
+    },
     "seo_rich": {
       "stories": ["US-006"],
       "unexpected_titles": [

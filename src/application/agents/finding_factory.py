@@ -9,6 +9,43 @@ from domain.entities.analysis_run import Evidence, Finding
 from domain.value_objects.enums import EvidenceKind, Severity
 
 
+_HEURISTIC_PREFIX = "Heuristic judgement (not a reproduced defect). "
+_RECOMMENDATION_PREFIX = " Recommendation: "
+
+
+def make_heuristic_finding(
+    *,
+    category: str,
+    severity: Severity,
+    title: str,
+    observation: str,
+    recommendation: str,
+    page_url: str,
+    summary: str,
+    signal: str,
+    confidence: float = 0.75,
+    location: str = "",
+) -> Finding:
+    """Create a heuristic observation backed by DOM evidence."""
+    description = (
+        f"{_HEURISTIC_PREFIX}{observation.rstrip('.')}."
+        f"{_RECOMMENDATION_PREFIX}{recommendation.rstrip('.')}."
+    )
+    return make_finding(
+        category=category,
+        severity=severity,
+        title=title,
+        description=description,
+        page_url=page_url,
+        summary=summary,
+        kind=EvidenceKind.DOM,
+        signal=signal,
+        locator=f"heuristic:{category}",
+        confidence=confidence,
+        location=location or summary,
+    )
+
+
 def make_finding(
     *,
     category: str,
