@@ -26,6 +26,39 @@ class BrowserCaptureRequest:
     device_profile: DeviceProfile
     capture_screenshot: bool = False
     attempt: int = 1
+    run_accessibility: bool = False
+
+
+@dataclass(frozen=True)
+class AccessibilityViolation:
+    """Normalized automated accessibility violation on one element."""
+
+    rule_id: str
+    impact: str
+    target: str
+    summary: str
+    standards: Tuple[str, ...] = ()
+    html: str = ""
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class AccessibilityAuditResult:
+    """Bounded accessibility result for one page.
+
+    ``failure_code`` set means the scan did not run to completion, so the other
+    fields carry nothing and the page must not be read as clean.
+    """
+
+    page_url: str
+    violations: Tuple[AccessibilityViolation, ...] = ()
+    artifact_ref: Optional[str] = None
+    engine_version: str = ""
+    evaluated_rules: Tuple[str, ...] = ()
+    needs_review: Tuple[str, ...] = ()
+    truncated_rules: Tuple[str, ...] = ()
+    page_loaded: bool = True
+    failure_code: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +76,7 @@ class BrowserEvidenceResult:
     truncated: bool = False
     limitations: Tuple[str, ...] = ()
     malformed_links: Tuple[str, ...] = ()
+    accessibility: Optional[AccessibilityAuditResult] = None
 
 
 @dataclass(frozen=True)
@@ -51,25 +85,6 @@ class LighthouseAuditResult:
 
     page_url: str
     metrics: Mapping[str, float] = field(default_factory=dict)
-    artifact_ref: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class AccessibilityViolation:
-    """Normalized automated accessibility violation."""
-
-    rule_id: str
-    impact: str
-    target: str
-    summary: str
-
-
-@dataclass(frozen=True)
-class AccessibilityAuditResult:
-    """Bounded accessibility result for one page."""
-
-    page_url: str
-    violations: Tuple[AccessibilityViolation, ...] = ()
     artifact_ref: Optional[str] = None
 
 

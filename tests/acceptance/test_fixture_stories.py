@@ -119,7 +119,6 @@ def test_us006_to_us009_fixture_agents(
         "performance": "performance",
         "links": "broken_link",
         "console": "console",
-        "accessibility": "accessibility",
         "security": "security",
     }
     for fixture_name, category in cases.items():

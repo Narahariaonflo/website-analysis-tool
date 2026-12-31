@@ -8,6 +8,7 @@ from typing import Optional, Tuple
 
 from adapters.inbound.jobs.inline_launcher import InlineJobLauncher
 from adapters.inbound.jobs.threaded_launcher import ThreadedJobLauncher
+from adapters.outbound.analysis.axe_core_scanner import AxeCoreScanner
 from adapters.outbound.analysis.threshold_lighthouse import MappingLighthouseAdapter
 from adapters.outbound.browser.playwright_browser import PlaywrightBrowserAdapter
 from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
@@ -136,6 +137,11 @@ class Container:
             logger=logger,
             configured_concurrency=settings.max_parallel_pages_per_run,
             max_browser_contexts=settings.max_browser_contexts_per_run,
+            accessibility=AxeCoreScanner(
+                timeout_seconds=settings.accessibility.scan_timeout_seconds,
+                load_wait_seconds=settings.accessibility.load_wait_seconds,
+                max_nodes_per_rule=settings.accessibility.max_nodes_per_rule,
+            ),
         )
         link_cache = CachedLinkCheck(network.link_check)
         aggregation = FindingAggregationService()

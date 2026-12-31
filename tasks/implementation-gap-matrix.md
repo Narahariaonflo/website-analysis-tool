@@ -98,7 +98,7 @@ Do not mark Tools/DB complete. Do not start step 8 in this architecture.
 | Item | Intended | Current | Gap | Step |
 |---|---|---|---|---|
 | Lighthouse | Real `LighthousePort` / CLI | Mapping fixture | Incomplete | **6** |
-| axe | Production axe-core | Fixture subset | Incomplete | **6** |
+| axe | Production axe-core | `AxeCoreScanner` (vendored 4.14.1) | Complete for step 6 axe item | **6** |
 | LLM | Wired `LlmAssistPort`; fallback remains | `llm=None` | Unwired | **6** |
 | robots.txt | Default on | Page selection | Redirects/link checks open | **6** |
 | Sitemap | Candidates under limits | XML, same-origin | Implemented | — |

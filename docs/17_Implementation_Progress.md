@@ -153,7 +153,7 @@ All planned product/engineering docs are written and approved:
 | HTML | `HtmlDocumentAgentService` | `RegexHtmlAnalysisAdapter` |
 | Console | `ConsoleAgentService` | Uses captured browser evidence |
 | Broken Link | `BrokenLinkAgentService` | `HttpLinkCheckAdapter` (HEAD then GET when HEAD is non-success; 404/410 confirmed broken only on final response) |
-| Accessibility | `AccessibilityAgentService` | **Fixture axe adapter** (deterministic subset, not full axe-core) |
+| Accessibility | `AccessibilityAgentService` | **axe-core 4.14.1** in page capture (`AxeCoreScanner`); automated only, not manual WCAG |
 | Performance | `PerformanceAgentService` | **Mapping Lighthouse adapter** (fixture metrics; not real Lighthouse CLI) |
 | Latency | `LatencyAgentService` | `SimpleHeaderProbeAdapter` + config thresholds |
 | Security | `SecurityAgentService` | Header probe + regex secret scan + masking |
@@ -201,7 +201,7 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 | M7 | Browser evidence (Playwright) | **Done** (local path) |
 | M8 | Agent execution coordinator | **Done** |
 | M9–M12 | SEO, HTML, Console, Broken Link | **Done** |
-| M13 | Accessibility | **Done for MVP** — `FixtureAxeAdapter` (deterministic subset; not production axe-core) |
+| M13 | Accessibility | **Done for MVP** — axe-core 4.14.1 on the Playwright capture page; top document only; not a manual WCAG audit |
 | M14 | Performance | **Done for MVP** — mapping Lighthouse adapter; PSI gated/off by default |
 | M15 | Latency | **Done** (header-probe based) |
 | M16 | Security hygiene | **Done** (headers + masked secret patterns) |
@@ -260,7 +260,7 @@ Next delivery step is **6 — real tools** (separate approved items). Do not sta
 
 These adapters are deterministic stand-ins for local/test. They satisfy M21 fixture-site exit; production-quality replacements remain later work:
 
-1. `FixtureAxeAdapter` — subset of axe rules (currently `image-alt`) from HTML snapshots, not axe-core.
+1. ~~`FixtureAxeAdapter`~~ — replaced by `AxeCoreScanner` (axe-core 4.14.1, CDP isolated world, WCAG tag set in `docs/11_Guardrails.md` §3.3).
 2. `MappingLighthouseAdapter` — URL/path metric map, not Lighthouse CLI.
 3. `LlmAssistPort` — unused by default; `AssistiveNarrativeService` publishes the deterministic fallback. Optional AI enrichment (US-012) may stay deferred while that fallback remains green.
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from adapters.outbound.analysis.regex_html_analysis import RegexHtmlAnalysisAdapter
 from adapters.outbound.analysis.regex_secret_scan import RegexSecretScanAdapter
-from adapters.outbound.analysis.stub_axe import FixtureAxeAdapter
 from application.agent_services.accessibility_agent import AccessibilityAgentService
 from application.agent_services.broken_link_agent import BrokenLinkAgentService
 from application.agent_services.cached_link_check import CachedLinkCheck
@@ -46,7 +45,7 @@ def build_agent_handlers(
             logger=logger,
         ).execute,
         AgentKind.ACCESSIBILITY: AccessibilityAgentService(
-            FixtureAxeAdapter(),
+            settings.accessibility.minimum_impact,
         ).execute,
         AgentKind.PERFORMANCE: PerformanceAgentService(
             lighthouse=lighthouse,

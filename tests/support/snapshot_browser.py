@@ -10,7 +10,11 @@ from urllib.request import Request, urlopen
 
 from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED, resolve_links
 from ports.outbound.errors import OutboundOperationError
-from ports.outbound.results import BrowserCaptureRequest, BrowserEvidenceResult
+from ports.outbound.results import (
+    AccessibilityAuditResult,
+    BrowserCaptureRequest,
+    BrowserEvidenceResult,
+)
 
 
 _HREF_PATTERN = re.compile(
@@ -58,6 +62,12 @@ class SnapshotBrowserAdapter:
             screenshot_ref=(
                 f"memory://screenshot/{request.run_id}"
                 if request.capture_screenshot
+                else None
+            ),
+            # No DOM to audit here; real axe runs in test_accessibility_axe.py.
+            accessibility=(
+                AccessibilityAuditResult(page_url=request.page_url)
+                if request.run_accessibility
                 else None
             ),
         )

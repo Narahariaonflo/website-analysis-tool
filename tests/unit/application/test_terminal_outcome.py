@@ -112,6 +112,27 @@ def test_agent_failure_is_partial() -> None:
     assert outcome.state == RunState.PARTIAL.value
 
 
+def test_accessibility_automation_notice_is_completed() -> None:
+    """Automated-only and manual-review accessibility notes are informational."""
+    from application.accessibility_limitations import AUTOMATED_CHECKS_ONLY
+
+    run, batches = _run(
+        limitations=(
+            AUTOMATED_CHECKS_ONLY,
+            "ACCESSIBILITY_NEEDS_MANUAL_REVIEW:color-contrast-enhanced",
+        ),
+    )
+    outcome = decide_terminal_outcome(run, batches)
+    assert outcome.state == RunState.COMPLETED.value
+
+
+def test_accessibility_scan_failure_is_partial() -> None:
+    """A failed axe scan is a material limitation."""
+    run, batches = _run(limitations=("ACCESSIBILITY_SCAN_FAILED:https://example.com/",))
+    outcome = decide_terminal_outcome(run, batches)
+    assert outcome.state == RunState.PARTIAL.value
+
+
 def test_timeout_is_partial_with_timeout_reason() -> None:
     """RUN_TIMEOUT and WEBSITE_RUN_TIMEOUT keep the timeout message."""
     for code in ("RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT"):

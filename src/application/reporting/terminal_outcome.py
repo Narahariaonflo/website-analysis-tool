@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
+from application.accessibility_limitations import (
+    INFORMATIONAL_ACCESSIBILITY_LIMITATIONS,
+    INFORMATIONAL_ACCESSIBILITY_PREFIXES,
+)
 from application.discovery.limitations import (
     INFORMATIONAL_DISCOVERY_LIMITATIONS,
     PLANNING_TIMEOUT,
@@ -27,7 +31,7 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "MAX_DEPTH_REACHED",
         MALFORMED_LINKS_SKIPPED,
     },
-) | INFORMATIONAL_DISCOVERY_LIMITATIONS
+) | INFORMATIONAL_DISCOVERY_LIMITATIONS | INFORMATIONAL_ACCESSIBILITY_LIMITATIONS
 TIMEOUT_LIMITATIONS = frozenset(
     {"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT", PLANNING_TIMEOUT},
 )
@@ -61,7 +65,10 @@ def decide_terminal_outcome(
     )
     incomplete_batches = any(item.state != COMPLETED for item in items)
     material_limitations = [
-        item for item in limitations if item not in INFORMATIONAL_LIMITATIONS
+        item
+        for item in limitations
+        if item not in INFORMATIONAL_LIMITATIONS
+        and not item.startswith(INFORMATIONAL_ACCESSIBILITY_PREFIXES)
     ]
     has_timeout = any(item in TIMEOUT_LIMITATIONS for item in limitations)
     has_gap = bool(

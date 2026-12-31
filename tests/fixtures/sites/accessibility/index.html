@@ -1,11 +1,31 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+    <meta charset="utf-8" />
     <title>Accessibility fixture</title>
     <link rel="canonical" href="/accessibility/" />
   </head>
   <body>
-    <h1>Missing alt</h1>
-    <img src="/accessibility/hero.png" />
+    <main>
+      <h1>Known violations</h1>
+      <!-- image-alt -->
+      <img src="/accessibility/hero.png" width="40" height="40" />
+      <!-- label (form field without a name) -->
+      <input type="text" />
+      <!-- select-name -->
+      <select><option>One</option></select>
+      <!-- button-name -->
+      <button type="button"></button>
+      <!-- link-name -->
+      <a href="/accessibility/"></a>
+      <!-- color-contrast -->
+      <p style="color: #aaaaaa; background: #ffffff">Low contrast text</p>
+      <!-- aria-roles -->
+      <div role="buttonn">Invalid ARIA role</div>
+      <!-- aria-hidden-focus (keyboard) -->
+      <div aria-hidden="true"><button type="button">Hidden but focusable</button></div>
+      <!-- tabindex (keyboard) -->
+      <div tabindex="3">Positive tabindex</div>
+    </main>
   </body>
 </html>
