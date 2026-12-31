@@ -14,6 +14,7 @@ from domain.value_objects.enums import DeviceProfile
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest
 from tests.support.recording_logger import RecordingLogger
+from tests.support.open_navigation import open_navigation_guard
 
 playwright_api = pytest.importorskip("playwright.async_api")
 
@@ -56,6 +57,7 @@ def test_unfinished_launch_stops_the_driver(
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
         logger=RecordingLogger(),
     )
     request = BrowserCaptureRequest(

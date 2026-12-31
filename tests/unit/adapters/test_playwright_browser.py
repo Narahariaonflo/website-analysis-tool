@@ -7,6 +7,7 @@ from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
 from domain.value_objects.enums import DeviceProfile
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest
+from tests.support.open_navigation import open_navigation_guard
 from pathlib import Path
 import asyncio
 
@@ -26,6 +27,7 @@ def test_playwright_unavailable_is_non_retryable(tmp_path: Path, monkeypatch) ->
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
     )
 
     with pytest.raises(OutboundOperationError) as exc:
@@ -88,6 +90,7 @@ def test_playwright_reuses_one_browser_per_run(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
     )
 
     async def _launch_session():
@@ -148,6 +151,7 @@ def test_playwright_isolates_browser_sessions_by_run(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
     )
 
     async def _launch_session():
@@ -193,6 +197,7 @@ def test_playwright_preserves_named_exception_on_second_context(tmp_path: Path) 
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
         logger=logger,
         configured_concurrency=2,
     )
@@ -286,6 +291,7 @@ def test_parallel_captures_survive_new_event_loop(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
         configured_concurrency=2,
     )
 
@@ -403,6 +409,7 @@ def test_playwright_enforces_browser_context_cap(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
         configured_concurrency=2,
         max_browser_contexts=1,
     )
@@ -474,6 +481,7 @@ def test_playwright_restarts_disconnected_browser_once(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
     )
 
     async def _launch_session():

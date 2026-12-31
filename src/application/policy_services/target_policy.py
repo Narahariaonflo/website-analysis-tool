@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
-from ipaddress import IPv4Address, IPv6Address, ip_address
+from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from typing import FrozenSet, Union
 from urllib.parse import urlsplit
 
 from domain.value_objects.operational import PolicyDecision
 from ports.outbound.dns_resolver import DnsResolverPort
+
+
+# Ranges `ipaddress.is_global` reports as public on a supported Python version.
+_BLOCKED_NETWORKS = tuple(
+    ip_network(cidr)
+    for cidr in (
+        "168.63.129.16/32",  # Azure platform endpoint
+        "192.88.99.0/24",  # deprecated 6to4 relay anycast
+        "3fff::/20",  # documentation
+    )
+)
+# DNS64 answers embed the real IPv4 destination in the low 32 bits.
+_NAT64_PREFIX = ip_network("64:ff9b::/96")
 
 
 class TargetPolicyService:
@@ -76,7 +89,7 @@ class TargetPolicyService:
             if loopback_literal and normalized.is_loopback:
                 approved.append(str(normalized))
                 continue
-            if not normalized.is_global:
+            if not self._is_public(normalized):
                 return self._deny("NON_PUBLIC_ADDRESS", "target resolves to a non-public address")
             approved.append(str(normalized))
 
@@ -103,6 +116,19 @@ class TargetPolicyService:
         if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
             return address.ipv4_mapped
         return address
+
+    @staticmethod
+    def _is_public(address: Union[IPv4Address, IPv6Address]) -> bool:
+        """Return whether an address is an ordinary public unicast destination."""
+        if address.version == 6 and address in _NAT64_PREFIX:
+            address = IPv4Address(int(address) & 0xFFFFFFFF)
+        return not (
+            not address.is_global
+            or address.is_multicast
+            or address.is_reserved
+            or getattr(address, "is_site_local", False)
+            or any(address in network for network in _BLOCKED_NETWORKS)
+        )
 
     @staticmethod
     def _deny(code: str, reason: str) -> PolicyDecision:

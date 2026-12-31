@@ -9,6 +9,7 @@ from typing import Any, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin
 from uuid import uuid4
 
+from adapters.outbound.browser.navigation_guard import NavigationGuard
 from adapters.outbound.browser.playwright_session import (
     RunSlot,
     RunSlotRegistry,
@@ -44,6 +45,7 @@ class PlaywrightBrowserAdapter(BrowserPort):
         artifact_store: ArtifactStorePort,
         navigation_timeout_ms: int,
         max_dom_chars: int,
+        navigation_guard: NavigationGuard,
         launch_args: Sequence[str] = (),
         logger: Optional[StructuredLoggerPort] = None,
         configured_concurrency: int = 2,
@@ -53,6 +55,7 @@ class PlaywrightBrowserAdapter(BrowserPort):
         self._artifact_store = artifact_store
         self._navigation_timeout_ms = navigation_timeout_ms
         self._max_dom_chars = max_dom_chars
+        self._navigation_guard = navigation_guard
         self._launch_args: Tuple[str, ...] = tuple(launch_args)
         self._logger: StructuredLoggerPort = logger or _NullLogger()
         self._configured_concurrency = max(1, int(configured_concurrency))
@@ -68,13 +71,15 @@ class PlaywrightBrowserAdapter(BrowserPort):
         slot = self._slots.acquire(request.run_id)
         await slot.context_limiter.acquire()
         slot.active_captures += 1
-        stage = "session"
+        stage = "policy"
         context = None
         page = None
         browser = None
         console_events: List[str] = []
         network_events: List[str] = []
         try:
+            await self._navigation_guard.assert_allowed(request.page_url)
+            stage = "session"
             _playwright, browser = await self._session(slot)
             stage = "new_context"
             context = await browser.new_context(
@@ -96,10 +101,10 @@ class PlaywrightBrowserAdapter(BrowserPort):
                 ),
             )
             stage = "goto"
-            response = await page.goto(
+            response = await self._navigation_guard.navigate(
+                page,
                 request.page_url,
-                wait_until="domcontentloaded",
-                timeout=self._navigation_timeout_ms,
+                self._navigation_timeout_ms,
             )
             if response is None:
                 raise self._wrap(
@@ -266,7 +271,8 @@ class PlaywrightBrowserAdapter(BrowserPort):
         try:
             browser = await playwright.chromium.launch(
                 headless=True,
-                args=list(self._launch_args),
+                args=[*self._launch_args, *self._navigation_guard.launch_args()],
+                proxy=self._navigation_guard.proxy_settings(),
             )
         except BaseException:
             await stop_driver(playwright, self._logger)

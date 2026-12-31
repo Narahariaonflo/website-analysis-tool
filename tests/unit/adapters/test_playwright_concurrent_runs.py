@@ -14,6 +14,7 @@ from domain.value_objects.enums import DeviceProfile
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest
 from tests.support.recording_logger import RecordingLogger
+from tests.support.open_navigation import open_navigation_guard
 
 _STEP_TIMEOUT_SECONDS = 10.0
 _SAME_RUN = "run-shared"
@@ -108,6 +109,7 @@ def _adapter(
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=1000,
         max_dom_chars=1000,
+        navigation_guard=open_navigation_guard(),
         logger=logger,
         max_browser_contexts=max_contexts,
     )

@@ -19,6 +19,7 @@ from domain.value_objects.enums import DeviceProfile
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest
 from tests.support.recording_logger import RecordingLogger
+from tests.support.open_navigation import loopback_navigation_guard
 
 pytest.importorskip("playwright")
 
@@ -134,6 +135,7 @@ async def _adapter_same_url_concurrent(tmp_path: Path, url_a: str) -> Dict[str, 
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=30000,
         max_dom_chars=200000,
+        navigation_guard=loopback_navigation_guard(),
         launch_args=_browser_launch_args(),
         logger=logger,
         configured_concurrency=2,
@@ -204,6 +206,7 @@ def test_playwright_two_contexts_on_travismathew(tmp_path: Path) -> None:
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=30000,
         max_dom_chars=200000,
+        navigation_guard=loopback_navigation_guard(),
         launch_args=_browser_launch_args(),
         logger=logger,
         configured_concurrency=2,
@@ -296,6 +299,7 @@ def test_playwright_twenty_urls_semaphore_two_on_travismathew(tmp_path: Path) ->
         artifact_store=FilesystemArtifactStore(tmp_path),
         navigation_timeout_ms=30000,
         max_dom_chars=200000,
+        navigation_guard=loopback_navigation_guard(),
         launch_args=_browser_launch_args(),
         logger=logger,
         configured_concurrency=2,

@@ -141,3 +141,35 @@ def test_invalid_guardrail_relationships_fail_startup(
 
     with pytest.raises(ValidationError, match=message):
         Settings.load(environ=override, config_path=path)
+
+
+def test_redirect_limit_defaults_to_guardrail_and_accepts_override(
+    tmp_path: Path,
+) -> None:
+    """MAX_REDIRECTS_PER_NAVIGATION is configurable."""
+    path = tmp_path / "defaults.json"
+    write_config(path)
+
+    assert Settings.load(environ={}, config_path=path).max_redirects_per_navigation == 5
+    overridden = Settings.load(
+        environ={"MAX_REDIRECTS_PER_NAVIGATION": "0"},
+        config_path=path,
+    )
+    assert overridden.max_redirects_per_navigation == 0
+
+
+@pytest.mark.parametrize("value", ["-1", "11"])
+def test_redirect_limit_outside_ceiling_fails_startup(
+    tmp_path: Path,
+    value: str,
+) -> None:
+    """The documented hard ceiling is enforced."""
+    path = tmp_path / "defaults.json"
+    write_config(path)
+
+    with pytest.raises(ValidationError, match="MAX_REDIRECTS_PER_NAVIGATION"):
+        Settings.load(
+            environ={"MAX_REDIRECTS_PER_NAVIGATION": value},
+            config_path=path,
+        )
+

@@ -26,6 +26,7 @@
     "max_discovery_fetches_in_flight": 8,
   "page_navigation_timeout_seconds": 30,
   "http_probe_timeout_seconds": 10,
+  "max_redirects_per_navigation": 5,
   "max_dom_chars": 200000,
   "max_html_fetch_bytes": 500000,
   "allowed_target_ports": [80, 443],

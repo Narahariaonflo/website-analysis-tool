@@ -6,6 +6,7 @@ from typing import Dict, Tuple
 
 import pytest
 
+from adapters.outbound.network.socket_dns_resolver import SocketDnsResolver
 from application.policy_services.target_policy import TargetPolicyService
 
 
@@ -166,3 +167,55 @@ def test_url_length_is_checked_before_parsing_or_dns() -> None:
 
     assert decision.code == "URL_TOO_LONG"
     assert resolver.calls == []
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "224.0.0.1",
+        "ff0e::1",
+        "fec0::1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::7f00:1",
+        "::127.0.0.1",
+        "::ffff:0:a9fe:a9fe",
+        "::ffff:169.254.169.254",
+        "2002:a9fe:a9fe::1",
+        "168.63.129.16",
+        "100.100.100.200",
+        "fd00:ec2::254",
+        "192.88.99.1",
+        "5f00::1",
+        "3fff::1",
+    ],
+)
+def test_rejects_addresses_that_is_global_alone_would_admit(address: str) -> None:
+    """Multicast, translated, platform, and documentation ranges fail closed."""
+    resolver = FakeResolver({"host.example": (address,)})
+
+    decision = make_policy(resolver).evaluate("https://host.example/")
+
+    assert (decision.allowed, decision.code) == (False, "NON_PUBLIC_ADDRESS")
+
+
+@pytest.mark.parametrize("address", ["::ffff:93.184.216.34", "64:ff9b::5db8:d822"])
+def test_allows_public_addresses_behind_translation(address: str) -> None:
+    """DNS64 and IPv4-mapped answers for public hosts keep working."""
+    resolver = FakeResolver({"example.com": (address,)})
+
+    assert make_policy(resolver).evaluate("https://example.com/").allowed is True
+
+
+@pytest.mark.parametrize("host", ["2130706433", "0x7f000001", "0177.0.0.1", "127.1"])
+def test_rejects_numeric_loopback_spellings(host: str) -> None:
+    """The system resolver canonicalizes these before the address check."""
+    policy = TargetPolicyService(
+        resolver=SocketDnsResolver(),
+        allowed_ports=frozenset({80}),
+        denied_domains=frozenset(),
+        max_url_length_bytes=100,
+    )
+
+    decision = policy.evaluate(f"http://{host}/")
+
+    assert (decision.allowed, decision.code) == (False, "NON_PUBLIC_ADDRESS")
