@@ -98,5 +98,13 @@
   "artifact_retention_days": 7,
   "report_retention_days": 30,
   "metadata_retention_days": 90,
-  "report_affected_url_sample_size": 5
+  "report_affected_url_sample_size": 5,
+  "crawler_user_agent": "orca-link-discovery/1.0",
+  "robots_max_bytes": 512000,
+  "robots_max_rules": 2000,
+  "sitemap_max_bytes": 5242880,
+  "sitemap_max_documents": 20,
+  "sitemap_max_depth": 2,
+  "sitemap_max_urls": 200,
+  "sitemap_timeout_seconds": 60
 }

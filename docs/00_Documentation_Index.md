@@ -62,4 +62,4 @@
 - `01_Product_Requirements.md` remains product context. **Runtime and scan-shape decisions** (100-page ceiling, 20-page batches, timeouts, dispatch, progress, report terminal state) follow `tasks/intended-architecture.md`.
 - MVP is **read-only**: HTML/Markdown report download; **no** GitHub/PR/deploy in this phase.
 - System Architecture (`03`) retains Clean Architecture principles. Agent catalog still follows doc `04` unless intended architecture changes a decision.
-- Lighthouse, axe, LLM, robots.txt, sitemap, and DOC-08 schema are **target requirements and explicit gaps**. Separate work items (delivery steps 6–7).
+- Lighthouse, axe, LLM, and DOC-08 schema are **target requirements and explicit gaps**. Separate work items (delivery steps 6–7). `robots.txt` and XML sitemap discovery are implemented (`11_Guardrails.md` §3.2).

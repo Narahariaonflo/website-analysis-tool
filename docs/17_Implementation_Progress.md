@@ -35,7 +35,7 @@ Delivery sequence: (1) lock architecture — done (2) docs (3) gap matrix (4) re
 | Lighthouse | Fixture/incomplete — step 6 |
 | axe | Fixture/incomplete — step 6 |
 | LLM | Unwired — step 6 |
-| robots.txt / sitemap | Missing — step 6 |
+| robots.txt / sitemap | Implemented for page selection (step 6, first item) — `docs/11_Guardrails.md` §3.2. Gaps: redirects and link checks are not robots-checked; no `Crawl-delay`; XML sitemaps only |
 | DOC-08 schema | Not implemented (JSON blob) — step 7 |
 | Report layer vs intended | Step 4 implemented — `tasks/report-layer-implementation-plan.md` |
 | Browser lifecycle vs intended | Step 5 **complete**: verified at source, test (294 passed, 3 live skips; 9 acceptance) and Docker runtime (2026-12-16, image `a1311dfcd47e`) — see "Step 5 Docker runtime verification (2026-12-16)" below. |

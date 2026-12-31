@@ -29,7 +29,12 @@ class HtmlLinkDiscovery(LinkDiscoveryPort):
         discovered: list[DiscoveredLink] = []
         seen: set[str] = set()
         for match in _HREF_PATTERN.finditer(html):
-            absolute = urljoin(page_url, match.group(1).strip())
+            href = match.group(1).strip()
+            try:
+                absolute = urljoin(page_url, href)
+            except ValueError:
+                # Unparseable: pass it on so the planner logs and drops it.
+                absolute = href
             if not absolute.lower().startswith(("http://", "https://")):
                 continue
             if absolute in seen:

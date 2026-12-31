@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
+from application.discovery.limitations import (
+    INFORMATIONAL_DISCOVERY_LIMITATIONS,
+    ROBOTS_TXT_DISALLOWS_SEED,
+)
 from application.orchestration.inspection_batch_store import load_batches
 from domain.entities.analysis_run import AnalysisRun
 from domain.entities.inspection_batch import COMPLETED, InspectionBatch
@@ -20,10 +24,12 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "MAX_PAGES_REACHED",
         "MAX_DEPTH_REACHED",
     },
-)
+) | INFORMATIONAL_DISCOVERY_LIMITATIONS
 TIMEOUT_LIMITATIONS = frozenset({"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT"})
 PARTIAL_REASON = "partial analysis due to agent or coverage limitations"
 TIMEOUT_REASON = "timeout during the analysis"
+ROBOTS_DISALLOWED_REASON = "robots.txt disallows the submitted URL"
+NO_EVIDENCE_REASON = "no usable evidence after unrecoverable collection failure"
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,13 @@ def decide_terminal_outcome(
         return TerminalOutcome(state=RunState.COMPLETED.value, failure_reason=None)
     reason = TIMEOUT_REASON if has_timeout else PARTIAL_REASON
     return TerminalOutcome(state=RunState.PARTIAL.value, failure_reason=reason)
+
+
+def no_evidence_reason(limitations: Sequence[str], timed_out: bool) -> str:
+    """Explain a run that failed without any completed batch."""
+    if ROBOTS_TXT_DISALLOWS_SEED in limitations:
+        return ROBOTS_DISALLOWED_REASON
+    return TIMEOUT_REASON if timed_out else NO_EVIDENCE_REASON
 
 
 def apply_terminal_outcome(

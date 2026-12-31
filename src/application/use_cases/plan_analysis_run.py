@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Tuple
-from urllib.parse import urlsplit
+from typing import Dict, List, Set, Tuple
 
+from application.discovery.site_discovery import (
+    SiteDiscoveryResult,
+    SiteDiscoveryService,
+)
 from application.orchestration.candidate_url_sanitizer import CandidateUrlSanitizer
 from application.orchestration.crawl_planner import CrawlPlannerService
 from application.orchestration.discovery_batch_processor import DiscoveryBatchProcessor
+from application.orchestration.url_origin import url_origin
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import RunState
 from ports.outbound.logger import StructuredLoggerPort
@@ -28,6 +32,7 @@ class PlanAnalysisRun:
         logger: StructuredLoggerPort,
         max_discovered_urls: int,
         page_analysis_batch_size: int,
+        site_discovery: SiteDiscoveryService,
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
@@ -37,6 +42,7 @@ class PlanAnalysisRun:
         self._logger = logger
         self._max_discovered_urls = max_discovered_urls
         self._page_analysis_batch_size = page_analysis_batch_size
+        self._site_discovery = site_discovery
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -49,20 +55,30 @@ class PlanAnalysisRun:
             return
 
         started = time.perf_counter()
-        discoveries = self._discover(
-            self._crawl_planner.normalize_url(run.target_url.value),
-            run.preferences.max_depth,
+        seed_url = self._crawl_planner.normalize_url(run.target_url.value)
+        site = self._site_discovery.discover(
+            seed_url,
+            include_sitemaps=run.preferences.max_depth > 0,
+            submitted_url=run.target_url.value,
         )
+        refused: Set[str] = set()
+        discoveries = self._discover(
+            seed_url, run.preferences.max_depth, site, refused
+        )
+        # The seed's own spelling was already judged by site discovery.
+        refused.discard(seed_url)
         discovery_ms = int((time.perf_counter() - started) * 1000)
         plan = self._crawl_planner.build_queue(
             run.target_url.value,
             run.preferences,
             discoveries,
+            lambda url: url not in refused and site.allows(url),
+            site.sitemap_urls,
         )
         run.add_pages(list(plan.pages))
         run.coverage = plan.coverage
         limitations = list(run.summary.get("limitations", []))
-        for limitation in plan.limitations:
+        for limitation in site.limitations + plan.limitations:
             if limitation not in limitations:
                 limitations.append(limitation)
         run.summary["limitations"] = limitations
@@ -83,9 +99,13 @@ class PlanAnalysisRun:
         self,
         seed_url: str,
         max_depth: int,
+        site: SiteDiscoveryResult,
+        refused: Set[str],
     ) -> Dict[str, Tuple[DiscoveredLink, ...]]:
         """Fetch same-origin neighborhoods needed for bounded planning."""
-        origin = self._origin(seed_url)
+        if not site.allows(seed_url):
+            return {}
+        origin = url_origin(seed_url)
         discoveries: Dict[str, Tuple[DiscoveredLink, ...]] = {}
         frontier: List[Tuple[str, int]] = [(seed_url, 0)]
         seen = {seed_url}
@@ -106,18 +126,14 @@ class PlanAnalysisRun:
                             "error_type": type(result.error).__name__,
                         },
                     )
-                links = tuple(
-                    DiscoveredLink(
-                        url=self._crawl_planner.normalize_url(link.url),
-                        robots_allowed=link.robots_allowed,
-                    )
-                    for link in result.links
-                )
+                links = self._normalize_links(result.links, site, refused)
                 discoveries[page_url] = links
                 if depth >= max_depth:
                     continue
                 for link in links:
-                    if link.url in seen or self._origin(link.url) != origin:
+                    if link.url in seen or url_origin(link.url) != origin:
+                        continue
+                    if link.url in refused or not site.allows(link.url):
                         continue
                     reason = self._candidate_sanitizer.skip_reason(
                         link.url,
@@ -138,13 +154,31 @@ class PlanAnalysisRun:
                     frontier.append((link.url, depth + 1))
         return discoveries
 
-    @staticmethod
-    def _origin(url: str) -> Tuple[str, str, int]:
-        """Return normalized scheme, host, and effective port."""
-        parts = urlsplit(url)
-        scheme = parts.scheme.lower()
-        return (
-            scheme,
-            (parts.hostname or "").lower(),
-            parts.port or (443 if scheme == "https" else 80),
-        )
+    def _normalize_links(
+        self,
+        links: Tuple[DiscoveredLink, ...],
+        site: SiteDiscoveryResult,
+        refused: Set[str],
+    ) -> Tuple[DiscoveredLink, ...]:
+        """Normalize hrefs, dropping unparseable ones.
+
+        ``refused`` collects URLs whose spelling on the page is disallowed, since
+        normalizing re-orders and re-encodes the query.
+        """
+        normalized: List[DiscoveredLink] = []
+        for link in links:
+            try:
+                url = self._crawl_planner.normalize_url(link.url)
+                url_origin(url)
+            except ValueError:
+                self._logger.warning(
+                    "analysis_run.candidate_skipped",
+                    {"page_url": link.url, "reason": "MALFORMED_URL"},
+                )
+                continue
+            if url != link.url and not site.allows_written(link.url):
+                refused.add(url)
+            normalized.append(
+                DiscoveredLink(url=url, robots_allowed=link.robots_allowed),
+            )
+        return tuple(normalized)

@@ -31,6 +31,7 @@ from domain.value_objects.enums import AgentKind
 from domain.value_objects.operational import BudgetDecision, LimitSnapshot, PolicyDecision
 from domain.value_objects.scan import ScanPreferences
 from ports.outbound.results import LinkCheckResult
+from tests.support.open_site_discovery import OpenSiteDiscovery
 from tests.unit.application.test_plan_analysis_run import (
     AllowAllPolicy,
     FakeRepository,
@@ -132,6 +133,7 @@ def _plan_run(
         logger=logger,
         max_discovered_urls=MAX_DISCOVERED_URLS,
         page_analysis_batch_size=20,
+        site_discovery=OpenSiteDiscovery(),
     ).execute("tenant-a", run.run_id)
     return repository
 

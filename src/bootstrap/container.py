@@ -47,6 +47,7 @@ from application.use_cases.start_analysis_run import StartAnalysisRun
 from application.use_cases.validate_analysis_run import ValidateAnalysisRun
 from bootstrap.agent_handlers import build_agent_handlers
 from bootstrap.outbound_network import build_outbound_network
+from bootstrap.site_discovery import build_site_discovery
 from config.environment import EXTERNAL_PERSISTENCE_ENVIRONMENTS, LOCAL_ENVIRONMENTS
 from config.settings import Settings
 from domain.exceptions.errors import ValidationError
@@ -162,6 +163,12 @@ class Container:
             metrics=metrics,
             max_in_flight=settings.max_agent_tasks_in_flight_per_run,
         )
+        retry_policy = RetryPolicy(
+            max_retries=settings.max_retries_per_operation,
+            base_delay_ms=settings.retry_base_delay_ms,
+            max_delay_ms=settings.retry_max_delay_ms,
+            jitter_ratio=settings.retry_jitter_ratio,
+        )
         validate_analysis_run = ValidateAnalysisRun(
             repository=repository,
             target_policy=target_policy,
@@ -175,12 +182,7 @@ class Container:
             cost_governor=cost_governor,
             masker=masker,
             logger=logger,
-            retry_policy=RetryPolicy(
-                max_retries=settings.max_retries_per_operation,
-                base_delay_ms=settings.retry_base_delay_ms,
-                max_delay_ms=settings.retry_max_delay_ms,
-                jitter_ratio=settings.retry_jitter_ratio,
-            ),
+            retry_policy=retry_policy,
         )
         publish_run_report = PublishRunReport(
             repository=repository,
@@ -201,6 +203,14 @@ class Container:
             logger=logger,
             max_discovered_urls=settings.max_discovered_urls,
             page_analysis_batch_size=settings.page_analysis_batch_size,
+            site_discovery=build_site_discovery(
+                settings.crawl_discovery,
+                network.document_fetcher,
+                retry_policy,
+                crawl_planner.normalize_url,
+                logger,
+                written_url=crawl_planner.written_url,
+            ),
         )
         process_inspection_batch = ProcessInspectionBatch(
             repository=repository,

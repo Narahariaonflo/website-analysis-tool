@@ -73,7 +73,7 @@ This file binds those runtime decisions. Historical HLD remains the source for u
 - Treating `PAGE_ANALYSIS_BATCH_SIZE` as `max_pages`.
 - Adaptive concurrency (no design, no code). Future work needs its own approved doc.
 - Fake 0–100 health score as the primary result (HLD `ScanSummary.health_score` is not shipped).
-- Treating fixture Lighthouse/axe, unwired LLM, missing robots/sitemap, or the JSON blob as fulfilling the architecture.
+- Treating fixture Lighthouse/axe, unwired LLM, or the JSON blob as fulfilling the architecture.
 - Fabricated UI progress.
 
 ### Tools / DB (target architecture — gaps, not complete)
@@ -85,8 +85,8 @@ These stay in the architecture. Current code does **not** satisfy them. Implemen
 | Lighthouse | Real Lighthouse CLI (or equivalent production `LighthousePort`) | Fixture / mapping adapter — incomplete |
 | axe | Production axe-core (`AxePort`) | Fixture subset — incomplete |
 | LLM | Wired `LlmAssistPort` for narrative/dedup assist only; deterministic fallback remains | Unwired (`llm=None`) |
-| robots.txt | Respected by default; override needs policy approval | Missing |
-| Sitemap | May add candidates; cannot bypass page/depth/policy | Missing |
+| robots.txt | Respected by default; override needs policy approval | Implemented for page selection; no override (`docs/11_Guardrails.md` §3.2) |
+| Sitemap | May add candidates; cannot bypass page/depth/policy | Implemented for same-origin XML sitemaps |
 | DOC-08 schema | Normalized runs, page targets, findings, evidence, agent executions, RLS | Not implemented (JSON blob / JSONB payload) |
 
 Interim JSON blob + fixture adapters may keep the pipeline runnable. They must be labeled incomplete. Limitations such as `PSI_DISABLED_BY_DEFAULT` or fixture-tool notes belong in reports; they do not rewrite the target.
@@ -163,7 +163,7 @@ Remove or stop using `MAX_PAGES` as a silent API default. Omitted key ⇒ ceilin
 - Non-document candidates skipped (extensions/query list); seed URL not dropped by those rules.
 - Same-depth discovery fetches bounded by `MAX_DISCOVERY_FETCHES_IN_FLIGHT`; child expansion uses parent order after the depth batch finishes.
 - One discover failure ⇒ empty links for that URL; siblings kept.
-- `robots.txt` (default on) and sitemap candidate ingest remain **target requirements**. Both are **missing** in code. Separate approved work items; not silently complete.
+- `robots.txt` (default on) governs which pages are planned; same-origin XML sitemaps add candidates after linked pages. Behaviour and remaining gaps: `docs/11_Guardrails.md` §3.2.
 - No authenticated crawl.
 
 ### Batching
@@ -224,8 +224,8 @@ Two tracks after this document is approved. Not a single sprint.
 | Lighthouse | Real `LighthousePort` | Fixture/incomplete | Separate work item |
 | axe | Production axe-core | Fixture/incomplete | Separate work item |
 | LLM | Wired `LlmAssistPort` | Unwired | Separate work item |
-| robots.txt | Default respect | Missing | Separate work item |
-| Sitemap | Candidates under limits | Missing | Separate work item |
+| robots.txt | Default respect | Implemented for page selection | Redirect/link-check coverage open |
+| Sitemap | Candidates under limits | Implemented (XML) | — |
 | DOC-08 schema | Normalized + RLS | Not implemented | Separate work item |
 
 Other Track A rows:
@@ -279,5 +279,5 @@ Later architecture changes still follow §0: propose → document → approve �
 8. Secrets never logged or shown.
 9. Fail closed on SSRF/policy.
 10. No adaptive concurrency in this architecture.
-11. Lighthouse, axe, LLM, robots.txt, sitemap, and DOC-08 schema remain required. Current fixture/missing/unwired/blob status is incomplete. Do not mark them complete. Implement only via separate approved work items.
+11. Lighthouse, axe, LLM, and DOC-08 schema remain required. Current fixture/unwired/blob status is incomplete. Do not mark them complete. Implement only via separate approved work items.
 12. Architecture changes: propose, document, approve, then implement. Historical HLD does not override this file on decisions changed here.
