@@ -7,11 +7,13 @@ from typing import List, Optional, Sequence
 
 from application.discovery.limitations import (
     INFORMATIONAL_DISCOVERY_LIMITATIONS,
+    PLANNING_TIMEOUT,
     ROBOTS_TXT_DISALLOWS_SEED,
 )
 from application.orchestration.inspection_batch_store import load_batches
 from domain.entities.analysis_run import AnalysisRun
 from domain.entities.inspection_batch import COMPLETED, InspectionBatch
+from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED
 from domain.value_objects.enums import RunState
 
 
@@ -23,9 +25,12 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "SCREENSHOT_GAP",
         "MAX_PAGES_REACHED",
         "MAX_DEPTH_REACHED",
+        MALFORMED_LINKS_SKIPPED,
     },
 ) | INFORMATIONAL_DISCOVERY_LIMITATIONS
-TIMEOUT_LIMITATIONS = frozenset({"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT"})
+TIMEOUT_LIMITATIONS = frozenset(
+    {"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT", PLANNING_TIMEOUT},
+)
 PARTIAL_REASON = "partial analysis due to agent or coverage limitations"
 TIMEOUT_REASON = "timeout during the analysis"
 ROBOTS_DISALLOWED_REASON = "robots.txt disallows the submitted URL"

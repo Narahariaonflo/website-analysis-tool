@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 import time
-from typing import Callable, Deque, Dict, Sequence, Set, Tuple
+from typing import Callable, Deque, Dict, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 from application.discovery import limitations
@@ -16,10 +16,12 @@ from application.discovery.sitemap_parser import (
     parse_sitemap,
 )
 from application.orchestration.url_origin import url_origin
+from application.resilience.deadline import Deadline, DeadlineExceededError
 from ports.outbound.document_fetch import (
     REDIRECT_NOT_ALLOWED,
     TARGET_DENIED,
     DocumentFetchPort,
+    FetchedDocument,
 )
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.logger import StructuredLoggerPort
@@ -76,6 +78,7 @@ class SitemapCollector:
         declared: Sequence[str],
         allows: Callable[[str], bool],
         allows_written: Callable[[str], bool] = lambda _url: True,
+        planning_deadline: Optional[Deadline] = None,
     ) -> SitemapResult:
         """Return page URLs from robots-declared sitemaps and ``/sitemap.xml``."""
         if self._limits.max_documents == 0:
@@ -121,7 +124,13 @@ class SitemapCollector:
             if self._clock() >= deadline:
                 notes.add(limitations.SITEMAP_LIMIT_REACHED)
                 break
-            document = self._load(url, url == default, _in_scope, notes)
+            try:
+                document = self._load(
+                    url, url == default, _in_scope, notes, planning_deadline
+                )
+            except DeadlineExceededError:
+                notes.add(limitations.PLANNING_TIMEOUT)
+                break
             if document is None:
                 continue
             if not document.is_index:
@@ -138,10 +147,24 @@ class SitemapCollector:
         is_default: bool,
         may_follow: Callable[[str], bool],
         notes: Set[str],
+        planning_deadline: Optional[Deadline],
     ) -> "SitemapDocument | None":
         """Fetch and parse one sitemap, converting failures into limitations."""
+
+        def _fetch() -> FetchedDocument:
+            return self._fetcher.fetch(
+                url,
+                self._limits.max_bytes,
+                may_follow,
+                planning_deadline,
+            )
+
         try:
-            response = self._fetcher.fetch(url, self._limits.max_bytes, may_follow)
+            response = (
+                _fetch()
+                if planning_deadline is None
+                else planning_deadline.call(_fetch)
+            )
             if not response.ok:
                 # Not publishing the conventional path is normal, not a gap.
                 if not (is_default and response.status_code in _ABSENT_STATUSES):
@@ -152,6 +175,8 @@ class SitemapCollector:
                 return None
             return parse_sitemap(response.body, self._limits.max_bytes)
         except OutboundOperationError as exc:
+            if planning_deadline is not None and planning_deadline.expired():
+                raise DeadlineExceededError() from exc
             code = _FAILURE_LIMITATIONS.get(exc.code, limitations.SITEMAP_UNAVAILABLE)
         except SitemapTooLargeError:
             code = limitations.SITEMAP_TOO_LARGE

@@ -16,7 +16,7 @@ def test_fetch_batch_returns_empty_for_no_urls() -> None:
     """An empty input must not start workers."""
 
     class UnusedDiscovery:
-        def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
             raise AssertionError(f"unexpected discover for {page_url}")
 
     assert DiscoveryBatchProcessor(UnusedDiscovery(), max_in_flight=8).fetch_batch(
@@ -28,7 +28,7 @@ def test_fetch_batch_preserves_input_order() -> None:
     """Results follow submission order, not worker completion order."""
 
     class SlowThenFast:
-        def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
             if page_url.endswith("/first"):
                 time.sleep(0.05)
             return (DiscoveredLink(f"{page_url}/child"),)
@@ -51,7 +51,7 @@ def test_fetch_batch_keeps_sibling_successes_when_one_url_raises() -> None:
     """A raising discover call must not drop other URLs in the same batch."""
 
     class MixedDiscovery:
-        def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
             if page_url.endswith("/bad"):
                 raise RuntimeError("forced failure")
             return (DiscoveredLink(f"{page_url}/ok"),)
@@ -82,7 +82,7 @@ def test_fetch_batch_respects_max_in_flight() -> None:
             self.current = 0
             self.max_seen = 0
 
-        def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+        def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
             with self._lock:
                 self.current += 1
                 self.max_seen = max(self.max_seen, self.current)

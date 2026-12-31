@@ -77,7 +77,7 @@ class RecordingFetcher:
         self.fetched: List[str] = []
         self._lock = threading.Lock()
 
-    def fetch(self, url: str) -> str:
+    def fetch(self, url: str, caller_budget: object = None) -> str:
         """Return homepage HTML for the seed and empty child documents."""
         with self._lock:
             self.fetched.append(url)
@@ -133,7 +133,9 @@ def _plan_run(
         logger=logger,
         max_discovered_urls=MAX_DISCOVERED_URLS,
         page_analysis_batch_size=20,
+        planning_timeout_seconds=300,
         site_discovery=OpenSiteDiscovery(),
+        planning_policy=lambda _deadline: policy,
     ).execute("tenant-a", run.run_id)
     return repository
 
@@ -218,7 +220,7 @@ def test_live_travismathew_home_predicts_discovery_fanout_beyond_single_digits()
     with urlopen(request, timeout=15) as response:  # noqa: S310
         html = response.read(500000).decode("utf-8", errors="replace")
 
-    links = HtmlLinkDiscovery(lambda _url: html).discover(seed)
+    links = HtmlLinkDiscovery(lambda _url, _budget: html).discover(seed)
     same_origin = [link.url for link in links if _origin(link.url) == _origin(seed)]
     predicted_depth_one_fetches = 1 + min(
         len(same_origin),

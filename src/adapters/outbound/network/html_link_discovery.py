@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Callable, Tuple
+from typing import Callable, Optional, Tuple
 from urllib.parse import urljoin
 
 from ports.outbound.link_discovery import LinkDiscoveryPort
 from ports.outbound.results import DiscoveredLink
+from ports.outbound.time_budget import TimeBudget
 
 
 _HREF_PATTERN = re.compile(
@@ -19,13 +20,20 @@ _HREF_PATTERN = re.compile(
 class HtmlLinkDiscovery(LinkDiscoveryPort):
     """Extract absolute href candidates from fetched HTML."""
 
-    def __init__(self, fetch_html: Callable[[str], str]) -> None:
+    def __init__(
+        self,
+        fetch_html: Callable[[str, Optional[TimeBudget]], str],
+    ) -> None:
         """Inject a policy-aware HTML fetcher callback."""
         self._fetch_html = fetch_html
 
-    def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+    def discover(
+        self,
+        page_url: str,
+        caller_budget: Optional[TimeBudget] = None,
+    ) -> Tuple[DiscoveredLink, ...]:
         """Return unique absolute HTTP(S) links in document order."""
-        html = self._fetch_html(page_url)
+        html = self._fetch_html(page_url, caller_budget)
         discovered: list[DiscoveredLink] = []
         seen: set[str] = set()
         for match in _HREF_PATTERN.finditer(html):

@@ -1,4 +1,4 @@
-"""Coverage limitation codes for robots.txt and sitemap discovery.
+"""Coverage limitation codes for crawl planning.
 
 These describe what ORCA could or would not crawl. They are never findings
 about the site.
@@ -16,6 +16,8 @@ SITEMAP_REDIRECT_REFUSED = "SITEMAP_REDIRECT_REFUSED"
 SITEMAP_OFF_DOMAIN_SKIPPED = "SITEMAP_OFF_DOMAIN_SKIPPED"
 SITEMAP_TOO_LARGE = "SITEMAP_TOO_LARGE"
 SITEMAP_LIMIT_REACHED = "SITEMAP_LIMIT_REACHED"
+# The overall planning budget cut discovery short; the plan is incomplete.
+PLANNING_TIMEOUT = "PLANNING_TIMEOUT"
 
 # Do not by themselves make a run PARTIAL. Unreachable/blocked robots.txt and a
 # disallowed seed are deliberately absent: they cut the crawl short.

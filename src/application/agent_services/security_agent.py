@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from application.agents.contracts import AgentResult, AgentTask
+from application.agents.contracts import AgentFailure, AgentResult, AgentTask
 from application.agents.finding_factory import make_finding
 from application.security.sensitive_data_masker import SensitiveDataMasker
-from domain.value_objects.enums import AgentTaskStatus, EvidenceKind, Severity
+from domain.value_objects.enums import (
+    AgentTaskStatus,
+    EvidenceKind,
+    FailureClassification,
+    Severity,
+)
+from ports.outbound.errors import OutboundOperationError
 from ports.outbound.header_probe import HeaderProbePort
 from ports.outbound.secret_scan import SecretScanPort
 
@@ -80,7 +86,28 @@ class SecurityAgentService:
                 ),
             )
 
-        probe = self._header_probe.probe(task.page_target.url)
+        try:
+            probe = self._header_probe.probe(task.page_target.url)
+        except OutboundOperationError as exc:
+            # The findings above need no headers, so they are still reported.
+            return AgentResult(
+                task_id=task.task_id,
+                run_id=task.run_id,
+                agent_name=task.agent_name,
+                page_url=task.page_target.url,
+                status=AgentTaskStatus.FAILED,
+                findings=tuple(findings),
+                failure=AgentFailure(
+                    classification=FailureClassification.TRANSIENT
+                    if exc.retryable
+                    else FailureClassification.PERMANENT,
+                    code=exc.code,
+                    message="security header probe failed",
+                    retryable=exc.retryable,
+                ),
+                started_at=started,
+                finished_at=datetime.now(timezone.utc),
+            )
         headers = {name.lower(): value for name, value in probe.headers.items()}
         for header in _REQUIRED_HEADERS:
             if header not in headers:

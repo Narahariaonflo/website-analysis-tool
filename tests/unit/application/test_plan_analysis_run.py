@@ -77,7 +77,7 @@ class LenientGovernor:
 class FakeDiscovery:
     """Return deterministic same-origin discoveries."""
 
-    def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+    def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
         """Return child links for the seed page only."""
         if page_url in {"https://example.com", "https://example.com/"}:
             return (
@@ -151,7 +151,9 @@ def _plan_use_case(
         logger=logger,
         max_discovered_urls=max_discovered_urls,
         page_analysis_batch_size=20,
+        planning_timeout_seconds=300,
         site_discovery=OpenSiteDiscovery(),
+        planning_policy=lambda _deadline: policy,
     )
 
 
@@ -209,7 +211,7 @@ def test_plan_discovery_stops_at_max_discovered_urls() -> None:
     """HTTP discovery frontier cannot exceed the discovered-URL ceiling."""
 
     class WideDiscovery:
-        def discover(self, page_url: str):
+        def discover(self, page_url: str, caller_budget: object = None):
             if page_url.endswith("example.com/"):
                 return tuple(
                     DiscoveredLink(f"https://example.com/p{index}")
@@ -250,7 +252,7 @@ def test_plan_discovery_stops_at_max_discovered_urls() -> None:
 class PartialFailureDiscovery:
     """Return children for siblings while raising on one same-depth URL."""
 
-    def discover(self, page_url: str) -> Tuple[DiscoveredLink, ...]:
+    def discover(self, page_url: str, caller_budget: object = None) -> Tuple[DiscoveredLink, ...]:
         """Raise on /b; otherwise return deterministic same-origin links."""
         if page_url.rstrip("/").endswith("/b"):
             raise RuntimeError("forced discovery failure")

@@ -31,7 +31,7 @@ from application.orchestration.discovery_batch_processor import (
     DiscoveryBatchProcessor,
 )
 from application.orchestration.finding_aggregation import FindingAggregationService
-from application.policy_services.target_policy import TargetPolicyService
+from application.policy_services.planning_dns_resolver import PlanningDnsResolver
 from application.security.sensitive_data_masker import SensitiveDataMasker
 from application.services.assistive_narrative import AssistiveNarrativeService
 from application.use_cases.aggregate_inspection_batches import AggregateInspectionBatches
@@ -48,6 +48,7 @@ from application.use_cases.validate_analysis_run import ValidateAnalysisRun
 from bootstrap.agent_handlers import build_agent_handlers
 from bootstrap.outbound_network import build_outbound_network
 from bootstrap.site_discovery import build_site_discovery
+from bootstrap.target_policy import build_target_policy
 from config.environment import EXTERNAL_PERSISTENCE_ENVIRONMENTS, LOCAL_ENVIRONMENTS
 from config.settings import Settings
 from domain.exceptions.errors import ValidationError
@@ -105,13 +106,8 @@ class Container:
         logger = logger or JsonStructuredLogger(settings.app_name, settings.log_level)
         metrics = metrics or InMemoryMetricsAdapter(settings.runtime_environment)
         repository, artifact_store = cls._build_persistence(settings, logger)
-        target_policy = TargetPolicyService(
-            resolver=resolver or SocketDnsResolver(),
-            allowed_ports=settings.allowed_target_ports,
-            denied_domains=settings.denied_target_domains,
-            max_url_length_bytes=settings.max_url_length_bytes,
-            allow_loopback_targets=settings.allow_loopback_targets,
-        )
+        dns_resolver = resolver or SocketDnsResolver()
+        target_policy = build_target_policy(settings, dns_resolver)
         cost_governor = cost_governor or InMemoryCostGovernor(
             max_pages=settings.max_pages_ceiling,
             max_depth=settings.max_depth_ceiling,
@@ -203,6 +199,13 @@ class Container:
             logger=logger,
             max_discovered_urls=settings.max_discovered_urls,
             page_analysis_batch_size=settings.page_analysis_batch_size,
+            planning_timeout_seconds=(
+                settings.crawl_discovery.planning_timeout_seconds
+            ),
+            planning_policy=lambda deadline: build_target_policy(
+                settings,
+                PlanningDnsResolver(dns_resolver, deadline),
+            ),
             site_discovery=build_site_discovery(
                 settings.crawl_discovery,
                 network.document_fetcher,

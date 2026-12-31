@@ -177,8 +177,10 @@ Crawl-input limitation codes (`docs/11_Guardrails.md` §3.2):
 | `SITEMAP_OFF_DOMAIN_SKIPPED` | Off-origin sitemaps or URLs were ignored | Informational |
 | `SITEMAP_TOO_LARGE` | A sitemap exceeded the size limit | Informational |
 | `SITEMAP_LIMIT_REACHED` | A document, depth, URL, or time ceiling stopped sitemap processing | Informational |
+| `PLANNING_TIMEOUT` | The planning time budget ran out; the crawl plan is incomplete | `PARTIAL`, message `timeout during the analysis`; `FAILED` if nothing could be captured |
+| `MALFORMED_LINKS_SKIPPED` | A captured page had hrefs that are not valid URLs; they were not checked | Informational |
 
-These codes describe audit coverage, never site defects.
+These codes describe audit coverage, never site defects. A malformed href itself is reported separately, as a `broken_link` finding titled `Malformed link`.
 
 Terminal successful/partial responses add `report`, `html_download`, and `markdown_download` links. For `FAILED`, `failure` contains safe `code` and `message`. Messages must not disclose internal network or policy details.
 

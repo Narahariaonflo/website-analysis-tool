@@ -18,7 +18,7 @@
 
 This document defines enforceable safety, reliability, capacity, and cost boundaries. All values are named validated configuration. Business logic consumes typed policies through dependency injection and contains no numeric or string policy literals.
 
-Scan-shape bindings from `tasks/intended-architecture.md`: omitted `max_pages` uses `MAX_PAGES_CEILING` (100); `PAGE_ANALYSIS_BATCH_SIZE` (20) is processing/persistence slice only, never the site cap; `RUN_TIMEOUT_SECONDS` is per inspection batch; `WEBSITE_RUN_TIMEOUT_SECONDS` is the whole site. `robots.txt` and sitemap discovery are implemented (§3.2). Adaptive concurrency is out of scope until step 8 is separately approved.
+Scan-shape bindings from `tasks/intended-architecture.md`: omitted `max_pages` uses `MAX_PAGES_CEILING` (100); `PAGE_ANALYSIS_BATCH_SIZE` (20) is processing/persistence slice only, never the site cap; `PLANNING_TIMEOUT_SECONDS` is crawl planning; `RUN_TIMEOUT_SECONDS` is per inspection batch; `WEBSITE_RUN_TIMEOUT_SECONDS` is every batch of the site, counted after planning. `robots.txt` and sitemap discovery are implemented (§3.2). Adaptive concurrency is out of scope until step 8 is separately approved.
 
 Guardrails must:
 
@@ -85,7 +85,8 @@ Rules:
 10. Every candidate and redirect passes Target Policy before network access, and policy is applied again at connection time (§3.1).
 11. HTTP link discovery during planning honors `MAX_DISCOVERED_URLS`; the frontier must not be unbounded.
 12. When the request omits `max_pages`, the run plans `min(eligible discovered pages, MAX_PAGES_CEILING)`. Inspection processes that queue in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE` (default 20), never as one giant job of 100 pages. Request `max_pages` may not exceed `MAX_PAGES_CEILING`.
-13. Malformed hrefs and non-document candidates (configured extensions such as CSS/fonts/scripts, or query names such as `ical`) are skipped with `analysis_run.candidate_skipped`. They do not consume page budget, are not HTML-fetched during planning, and do not fail the run. Target Policy still runs before any remaining GET. The submitted seed URL is not dropped by extension/query rules.
+13. Malformed hrefs never fail planning or page capture (rule 14). They and non-document candidates (configured extensions such as CSS/fonts/scripts, or query names such as `ical`) are skipped with `analysis_run.candidate_skipped`. They do not consume page budget, are not HTML-fetched during planning, and do not fail the run. Target Policy still runs before any remaining GET. The submitted seed URL is not dropped by extension/query rules.
+14. During browser capture, an href that cannot form a URL (bad brackets or port, no host) is kept out of link checks and the page is analysed normally. The run records `MALFORMED_LINKS_SKIPPED` (informational), and the broken-link agent, when enabled, reports each one as a low-severity `Malformed link` finding. At most 20 per page, 200 characters each, with URL credentials redacted.
 
 ### 3.1 Connection-time enforcement
 
@@ -98,6 +99,8 @@ Rules:
 | Their redirects | Followed by the application: every hop is re-evaluated (scheme, userinfo, port, domain, address). Automatic and non-HTTP(S) handlers are not installed. |
 | Browser capture | Target Policy runs on the page URL before navigation. All page network traffic goes through an in-process loopback proxy that evaluates and pins each HTTP request and `CONNECT` tunnel, including navigation redirects, subresources, frames, popups, and loopback/link-local destinations. WebRTC is restricted from sending non-proxied UDP. |
 
+- Each discovery HTML fetch, header probe, link check, `robots.txt` fetch, and sitemap fetch has one `HTTP_PROBE_TIMEOUT_SECONDS` deadline covering DNS, connect attempts, every redirect hop, headers, and body; a cut response is never used. One link check shares it between HEAD and the confirming GET. HEAD may use at most 70% of it, so a server that ignores HEAD can still be confirmed by GET; an answer to HEAD later than that is discarded, and a link GET cannot confirm in the time left is reported as a network failure. When a host has several addresses, each connect attempt gets a share of the time left (at least 2 s, never more than is left).
+- A failed security header probe fails that agent task (the run ends `PARTIAL`) and no missing-header findings are made. The page's mixed-content, form, and secret findings are still reported.
 - Denied addresses: anything not globally routable, plus multicast, reserved, site-local, IPv4-compatible/translated, `3fff::/20`, `192.88.99.0/24`, and the Azure platform address `168.63.129.16`. A DNS64 `64:ff9b::/96` answer is judged on its embedded IPv4 address.
 - `MAX_REDIRECTS_PER_NAVIGATION` (0–10) applies to the three HTTP adapters and to the main document of a browser capture. The browser count is checked after the chain completes; each hop is still policy-checked as it happens. Subresource redirects are policy-checked but not counted.
 - The browser and link/fetch/probe adapters ignore `HTTP_PROXY`/`HTTPS_PROXY`: workers need direct egress.
@@ -109,7 +112,7 @@ Rules:
 
 Planning reads `/robots.txt` on the seed origin, then sitemaps, before it discovers links. Matching follows RFC 9309: the groups naming the product token of `CRAWLER_USER_AGENT`, else `*`; longest rule wins, `Allow` wins a tie; `*` and `$` are supported.
 
-A path is matched after dot segments are resolved, and a literal `*` or `$` in it matches `%2A` or `%24`. A URL must be allowed both as planned and as written (tracking parameters removed, query order and encoding kept). When rules apply, a URL whose path and query exceed 8,192 characters is treated as disallowed. Links that cannot be parsed are dropped from planning.
+A path is matched after dot segments are resolved, and a literal `*` or `$` in it matches `%2A` or `%24`. A URL must be allowed both as planned and as written (tracking parameters removed, query order and encoding kept). When rules apply, a URL whose path and query exceed 8,192 characters is treated as disallowed. Links that cannot be parsed are dropped from planning. A `robots.txt` or sitemap fetch that outlasts `PLANNING_TIMEOUT_SECONDS` is abandoned (§4).
 
 | `robots.txt` result | Effect |
 |---|---|
@@ -119,7 +122,7 @@ A path is matched after dot segments are resolved, and a literal `*` or `$` in i
 | Redirect refused by Target Policy | Same as unreachable (`ROBOTS_TXT_BLOCKED`). |
 | Submitted URL disallowed | Nothing is crawled or captured; the run is `FAILED` (`ROBOTS_TXT_DISALLOWS_SEED`). |
 
-`robots.txt` redirects may leave the origin; Target Policy still applies. Each fetch of `robots.txt` or a sitemap follows at most `MAX_REDIRECTS_PER_NAVIGATION` redirects under one `HTTP_PROBE_TIMEOUT_SECONDS` deadline covering every hop, headers and body; DNS resolution and the connect attempt are bounded separately. It is retried under the shared retry policy. `SITEMAP_TIMEOUT_SECONDS` is checked before each sitemap, so the walk can exceed it by one sitemap's attempts.
+`robots.txt` redirects may leave the origin; Target Policy still applies. Each fetch of `robots.txt` or a sitemap follows at most `MAX_REDIRECTS_PER_NAVIGATION` redirects under the single deadline of §3.1. It is retried under the shared retry policy. `SITEMAP_TIMEOUT_SECONDS` is checked before each sitemap, so the walk can exceed it by one sitemap's attempts.
 
 Sitemaps:
 
@@ -140,7 +143,8 @@ Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run 
 | Configuration | Default |
 |---|---:|
 | `RUN_TIMEOUT_SECONDS` | 900 (per inspection batch) |
-| `WEBSITE_RUN_TIMEOUT_SECONDS` | 3600 (whole site: plan + all batches + final aggregation) |
+| `PLANNING_TIMEOUT_SECONDS` | 300 (`robots.txt`, sitemaps, and link discovery together) |
+| `WEBSITE_RUN_TIMEOUT_SECONDS` | 3600 (all batches + final aggregation; starts after planning) |
 | `QUEUE_WAIT_TIMEOUT_SECONDS` | 120 |
 | `PAGE_NAVIGATION_TIMEOUT_SECONDS` | 30 |
 | `HTTP_PROBE_TIMEOUT_SECONDS` | 10 |
@@ -155,9 +159,10 @@ Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run 
 2. Child deadline never exceeds the run deadline; Lighthouse uses its dedicated 120-second task class rather than the standard-agent timeout.
 3. Timeout cancels affected work and releases leases/reservations in `finally` paths.
 4. Per-batch `RUN_TIMEOUT` stops that batch and persists completed pages in it (`PARTIAL`/`RUN_TIMEOUT` when any site evidence exists; `FAILED` if none). `WEBSITE_RUN_TIMEOUT` stops scheduling **new** batches and finalizes from completed batches (`WEBSITE_RUN_TIMEOUT` limitation).
-5. Security validation and report integrity timeout fail closed.
-6. Operator UI polls until a terminal state. `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS` is a status-copy threshold, not a client abort. `QUEUE_WAIT_TIMEOUT_SECONDS` is not an analysis deadline.
-7. A claimed lease is heartbeated for the full processing lifetime at about half `lease_seconds`. Default `lease_seconds` is 300. The dispatcher must not block the poll loop on one in-process scan.
+5. When `PLANNING_TIMEOUT_SECONDS` passes, planning stops waiting, starts no further fetch, and plans from what it has (`PLANNING_TIMEOUT`). The run is inspected and ends `PARTIAL`, or `FAILED` if nothing can be captured. Without `robots.txt` in time only the submitted URL is planned. A max-depth page whose links are cut records nothing, since they could not add pages. A fetch already in flight, including its DNS lookup and connect attempts, ends at the planning deadline or its own `HTTP_PROBE_TIMEOUT_SECONDS`, whichever comes first. The planner's Target Policy checks resolve each host once, under the same deadline; connections still resolve and check every time. An OS DNS lookup cannot be interrupted, so its thread is abandoned. The DNS lookup in run validation, before planning, has no deadline. Lease handling is unchanged.
+6. Security validation and report integrity timeout fail closed.
+7. Operator UI polls until a terminal state. `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS` is a status-copy threshold, not a client abort. `QUEUE_WAIT_TIMEOUT_SECONDS` is not an analysis deadline.
+8. A claimed lease is heartbeated for the full processing lifetime at about half `lease_seconds`. Default `lease_seconds` is 300. The dispatcher must not block the poll loop on one in-process scan.
 
 ---
 

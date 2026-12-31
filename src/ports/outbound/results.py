@@ -42,6 +42,7 @@ class BrowserEvidenceResult:
     console_artifact_ref: Optional[str] = None
     truncated: bool = False
     limitations: Tuple[str, ...] = ()
+    malformed_links: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

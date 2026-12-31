@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Callable, Optional, Protocol
+
+from ports.outbound.time_budget import TimeBudget
 
 
 TARGET_DENIED = "TARGET_DENIED"
@@ -35,10 +37,12 @@ class DocumentFetchPort(Protocol):
         url: str,
         max_bytes: int,
         may_follow: Callable[[str], bool],
+        caller_budget: Optional[TimeBudget] = None,
     ) -> FetchedDocument:
         """Return a 2xx/4xx document.
 
         ``may_follow`` narrows redirect targets beyond Target Policy. Every
         other outcome raises ``OutboundOperationError`` with one of the codes
-        above; only transient failures are retryable.
+        above; only transient failures are retryable. DNS, connects, and reads
+        all end by the earlier of the adapter timeout and ``caller_budget``.
         """

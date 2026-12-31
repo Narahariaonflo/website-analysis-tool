@@ -23,6 +23,7 @@ class _IndexFetcher:
         url: str,
         max_bytes: int,
         may_follow: Callable[[str], bool],
+        caller_budget: object = None,
     ) -> FetchedDocument:
         self.retained_bytes.append(tracemalloc.get_traced_memory()[0])
         self.urls.append(url)
