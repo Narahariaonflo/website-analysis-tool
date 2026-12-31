@@ -41,8 +41,9 @@ def build_outbound_network(
             target_policy=target_policy,
             timeout_seconds=settings.http_probe_timeout_seconds,
             max_bytes=settings.max_html_fetch_bytes,
-            opener=following_opener,
+            guard=guard,
             user_agent=settings.crawl_discovery.user_agent,
+            max_redirects=settings.max_redirects_per_navigation,
         ),
         header_probe=SimpleHeaderProbeAdapter(
             target_policy=target_policy,
