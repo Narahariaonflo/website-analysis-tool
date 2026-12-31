@@ -9,6 +9,7 @@ from typing import Dict, List, Sequence, Tuple
 from application.agents.contracts import AgentResult
 from domain.entities.analysis_run import Finding
 from domain.exceptions.errors import ValidationError
+from domain.services.finding_merge import merge_findings
 from domain.value_objects.enums import Severity
 
 
@@ -64,18 +65,10 @@ class FindingAggregationService:
                         for item in finding.evidence
                         if (item.page_url, item.summary) not in known
                     ]
-                    if extra:
-                        merged[key] = Finding(
-                            finding_id=existing.finding_id,
-                            category=existing.category,
-                            severity=existing.severity,
-                            title=existing.title,
-                            description=existing.description,
-                            fingerprint=existing.fingerprint,
-                            evidence=list(existing.evidence) + extra,
-                            confidence=existing.confidence,
-                            location=existing.location,
-                        )
+                    if extra or (
+                        incoming_loc := (finding.location or "").strip()
+                    ) and incoming_loc not in (existing.location or ""):
+                        merged[key] = merge_findings(existing, finding, extra)
                 for item in finding.evidence:
                     if item.page_url not in urls_by_fingerprint[key]:
                         urls_by_fingerprint[key].append(item.page_url)

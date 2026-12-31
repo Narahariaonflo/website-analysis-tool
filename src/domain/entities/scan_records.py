@@ -9,9 +9,11 @@ from typing import Optional
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import (
     EvidenceKind,
+    FindingClassification,
     PageEligibilityStatus,
     ReportFormat,
     Severity,
+    VerificationStatus,
 )
 from domain.value_objects.scan import TargetUrl
 
@@ -48,6 +50,14 @@ class Finding:
     evidence: list[Evidence]
     confidence: float = 1.0
     location: str = ""
+    classification: FindingClassification = FindingClassification.DIRECT_OBSERVATION
+    screenshot_ref: Optional[str] = None
+    reproduction_steps: str = ""
+    business_impact: str = ""
+    technical_impact: str = ""
+    recommended_fix: str = ""
+    detection_method: str = ""
+    verification_status: VerificationStatus = VerificationStatus.NOT_APPLICABLE
 
     def __post_init__(self) -> None:
         """Enforce evidence-first findings."""

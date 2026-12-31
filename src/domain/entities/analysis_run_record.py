@@ -17,10 +17,12 @@ from domain.value_objects.enums import (
     AgentKind,
     DeviceProfile,
     EvidenceKind,
+    FindingClassification,
     PageEligibilityStatus,
     ReportFormat,
     RunState,
     Severity,
+    VerificationStatus,
 )
 from domain.value_objects.operational import CoverageStats
 from domain.value_objects.scan import ScanPreferences, TargetUrl
@@ -136,6 +138,14 @@ def finding_to_record(finding: Finding) -> dict[str, Any]:
         "fingerprint": finding.fingerprint,
         "confidence": finding.confidence,
         "location": finding.location,
+        "classification": finding.classification.value,
+        "screenshot_ref": finding.screenshot_ref,
+        "reproduction_steps": finding.reproduction_steps,
+        "business_impact": finding.business_impact,
+        "technical_impact": finding.technical_impact,
+        "recommended_fix": finding.recommended_fix,
+        "detection_method": finding.detection_method,
+        "verification_status": finding.verification_status.value,
         "evidence": [
             {
                 **evidence.__dict__,
@@ -148,6 +158,8 @@ def finding_to_record(finding: Finding) -> dict[str, Any]:
 
 def finding_from_record(finding: dict[str, Any]) -> Finding:
     """Rebuild one finding from persisted JSON."""
+    classification_raw = finding.get("classification")
+    verification_raw = finding.get("verification_status")
     return Finding(
         finding_id=finding["finding_id"],
         category=finding["category"],
@@ -157,6 +169,18 @@ def finding_from_record(finding: dict[str, Any]) -> Finding:
         fingerprint=finding["fingerprint"],
         confidence=finding["confidence"],
         location=str(finding.get("location", "")),
+        classification=FindingClassification(classification_raw)
+        if classification_raw
+        else FindingClassification.DIRECT_OBSERVATION,
+        screenshot_ref=finding.get("screenshot_ref"),
+        reproduction_steps=str(finding.get("reproduction_steps", "")),
+        business_impact=str(finding.get("business_impact", "")),
+        technical_impact=str(finding.get("technical_impact", "")),
+        recommended_fix=str(finding.get("recommended_fix", "")),
+        detection_method=str(finding.get("detection_method", "")),
+        verification_status=VerificationStatus(verification_raw)
+        if verification_raw
+        else VerificationStatus.NOT_APPLICABLE,
         evidence=[
             Evidence(
                 **{
