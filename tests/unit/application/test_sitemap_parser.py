@@ -67,3 +67,10 @@ def test_malformed_and_dtd_documents_are_rejected(body: bytes) -> None:
     """Broken XML, wrong roots, and entity declarations never yield URLs."""
     with pytest.raises(MalformedSitemapError):
         parse_sitemap(body, 10_000)
+
+
+def test_deep_nesting_is_rejected() -> None:
+    """Each open element costs memory, so nesting is capped."""
+    body = b"<urlset>" + b"<a>" * 64 + b"</a>" * 64 + b"</urlset>"
+    with pytest.raises(MalformedSitemapError):
+        parse_sitemap(body, 10_000)

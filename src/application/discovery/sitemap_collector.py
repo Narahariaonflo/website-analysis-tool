@@ -84,12 +84,10 @@ class SitemapCollector:
         default = urlunsplit(
             (parts.scheme, parts.netloc, _DEFAULT_SITEMAP_PATH, "", ""),
         )
-        queue: Deque[Tuple[str, int]] = deque((url, 0) for url in declared)
-        queue.append((default, 0))
-        visited: Set[str] = set()
+        queue: Deque[Tuple[str, int]] = deque()
+        queued: Set[str] = set()
         pages: Dict[str, None] = {}
         notes: Set[str] = set()
-        fetched = 0
         deadline = self._clock() + self._limits.timeout_seconds
 
         def _in_scope(url: str) -> bool:
@@ -98,26 +96,34 @@ class SitemapCollector:
             except ValueError:
                 return False
 
+        def _enqueue(raw_urls: Sequence[str], depth: int) -> None:
+            # Admission is capped so a hostile index cannot grow the queue.
+            for raw_url in raw_urls:
+                url = self._same_origin(raw_url, origin, notes)
+                if url is None or url in queued:
+                    continue
+                if not allows(url):
+                    notes.add(limitations.ROBOTS_DISALLOWED_URLS_SKIPPED)
+                    continue
+                if len(queued) >= self._limits.max_documents:
+                    notes.add(limitations.SITEMAP_LIMIT_REACHED)
+                    return
+                queued.add(url)
+                queue.append((url, depth))
+
+        _enqueue((*declared, default), 0)
         while queue:
-            raw_url, depth = queue.popleft()
-            url = self._same_origin(raw_url, origin, notes)
-            if url is None or url in visited:
-                continue
-            visited.add(url)
-            if not allows(url):
-                notes.add(limitations.ROBOTS_DISALLOWED_URLS_SKIPPED)
-                continue
-            if fetched >= self._limits.max_documents or self._clock() >= deadline:
+            url, depth = queue.popleft()
+            if self._clock() >= deadline:
                 notes.add(limitations.SITEMAP_LIMIT_REACHED)
                 break
-            fetched += 1
             document = self._load(url, url == default, _in_scope, notes)
             if document is None:
                 continue
             if not document.is_index:
                 self._add_pages(document, origin, pages, notes)
             elif depth < self._limits.max_depth:
-                queue.extend((child, depth + 1) for child in document.locations)
+                _enqueue(document.locations, depth + 1)
             else:
                 notes.add(limitations.SITEMAP_LIMIT_REACHED)
         return SitemapResult(urls=tuple(pages), limitations=tuple(sorted(notes)))

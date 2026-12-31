@@ -11,6 +11,8 @@ import zlib
 _GZIP_MAGIC = b"\x1f\x8b"
 _ENTRY_BY_ROOT = {"urlset": "url", "sitemapindex": "sitemap"}
 _LOC_DEPTH = 3
+# Extensions (image, video, news) stay far below this; every level costs memory.
+_MAX_NESTING = 32
 
 
 class MalformedSitemapError(ValueError):
@@ -79,6 +81,8 @@ class _LocationCollector:
             if local not in _ENTRY_BY_ROOT:
                 raise MalformedSitemapError("root element is not a sitemap")
             self.root = local
+        if len(self._path) >= _MAX_NESTING:
+            raise MalformedSitemapError("sitemap elements are nested too deeply")
         self._path.append(local)
         self._buffer = []
 

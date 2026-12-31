@@ -120,7 +120,7 @@ Planning reads `/robots.txt` on the seed origin, then sitemaps, before it discov
 
 Sitemaps:
 
-1. Sources are the `Sitemap:` lines and `/sitemap.xml`. A missing `/sitemap.xml` is not reported. XML `urlset` and `sitemapindex` are read, plain or gzip; DTDs are rejected; plain-text and feed sitemaps are not supported.
+1. Sources are the `Sitemap:` lines and `/sitemap.xml`. A missing `/sitemap.xml` is not reported. XML `urlset` and `sitemapindex` are read, plain or gzip; DTDs and nesting deeper than 32 elements are rejected as malformed; plain-text and feed sitemaps are not supported. At most `SITEMAP_MAX_DOCUMENTS` sitemap URLs are queued, however many the indexes list.
 2. Sitemap files, their redirects, and listed URLs must share the seed's origin (scheme, host, port). Off-origin entries are dropped without being requested.
 3. A sitemap URL disallowed by `robots.txt` is not fetched.
 4. Listed URLs are deduplicated and pass the same path, extension, and Target Policy rules as links. They are depth-1 leaves that fill only the page slots left after linked pages; planning does not fetch them to find more links. `max_depth=0` skips sitemaps.
