@@ -15,6 +15,7 @@ from domain.value_objects.enums import (
     FailureClassification,
 )
 from domain.value_objects.scan import ScanPreferences
+from application.evidence.layout_metrics_snapshot import LayoutMetricsSnapshot
 from ports.outbound.results import AccessibilityAuditResult
 
 
@@ -30,6 +31,9 @@ class PageEvidenceRef:
     screenshot_ref: Optional[str] = None
     malformed_links: Tuple[str, ...] = ()
     accessibility: Optional[AccessibilityAuditResult] = None
+    layout_metrics: Optional[LayoutMetricsSnapshot] = None
+    companion_layout_metrics: Optional[LayoutMetricsSnapshot] = None
+    companion_screenshot_ref: Optional[str] = None
 
 
 @dataclass(frozen=True)

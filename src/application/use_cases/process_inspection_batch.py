@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Sequence
 from application.agent_services.cached_link_check import CachedLinkCheck
 from application.discovery.limitations import PLANNING_TIMEOUT
 from application.agents.contracts import PageEvidenceRef
+from application.evidence.layout_metrics_snapshot import layout_metrics_from_json
 from application.evidence.browser_evidence_collector import BrowserEvidenceCollector
 from application.orchestration.agent_execution_coordinator import (
     AgentExecutionCoordinator,
@@ -208,6 +209,9 @@ class ProcessInspectionBatch:
                 return
             started = time.perf_counter()
             try:
+                layout_metrics_enabled = (
+                    AgentKind.HEURISTICS in run.preferences.enabled_agents
+                )
                 captured = await self._browser_evidence_collector.collect(
                     tenant_id=tenant_id,
                     run_id=run_id,
@@ -218,6 +222,7 @@ class ProcessInspectionBatch:
                     run_accessibility=(
                         AgentKind.ACCESSIBILITY in run.preferences.enabled_agents
                     ),
+                    collect_layout_metrics=layout_metrics_enabled,
                 )
             except ValidationError as exc:
                 async with lock:
@@ -240,6 +245,16 @@ class ProcessInspectionBatch:
                 return
             duration_ms = (time.perf_counter() - started) * 1000
             async with lock:
+                layout_primary = (
+                    layout_metrics_from_json(captured.layout_metrics_json)
+                    if captured.layout_metrics_json
+                    else None
+                )
+                layout_companion = (
+                    layout_metrics_from_json(captured.companion_layout_metrics_json)
+                    if captured.companion_layout_metrics_json
+                    else None
+                )
                 evidence_by_url[page.url] = PageEvidenceRef(
                     page_url=page.url,
                     dom_summary=captured.dom_summary,
@@ -249,6 +264,9 @@ class ProcessInspectionBatch:
                     screenshot_ref=captured.screenshot_ref,
                     malformed_links=captured.malformed_links,
                     accessibility=captured.accessibility,
+                    layout_metrics=layout_primary,
+                    companion_layout_metrics=layout_companion,
+                    companion_screenshot_ref=captured.companion_screenshot_ref,
                 )
                 limitations.extend(captured.limitations)
                 if "SCREENSHOT_BUDGET_EXHAUSTED" in captured.limitations:
@@ -262,6 +280,8 @@ class ProcessInspectionBatch:
                     )
                 elif self._capture_screenshots and captured.screenshot_ref is None:
                     limitations.append("SCREENSHOT_GAP")
+                if layout_metrics_enabled and captured.layout_metrics_json is None:
+                    limitations.append("LAYOUT_METRICS_GAP")
                 page_durations.append(duration_ms)
                 run.coverage = CoverageStats(
                     pages_discovered=run.coverage.pages_discovered,

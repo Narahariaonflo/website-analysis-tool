@@ -22,7 +22,17 @@ _PAGE = """<html lang="en"><title>t</title>
 <a href="http://host.example:abc/">port</a>
 <a href="/ok">ok</a>
 </html>"""
-_PAGES = {"/": _PAGE, "/ok": "<html><title>ok</title></html>"}
+_OK_PAGE = """<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ok</title>
+</head>
+<body>
+<main><h1>OK page</h1><p>Crawl target with enough content for Lighthouse.</p></main>
+</body>
+</html>"""
+_PAGES = {"/": _PAGE, "/ok": _OK_PAGE}
 
 
 def test_capture_keeps_the_page_and_separates_malformed_links(tmp_path: Path) -> None:

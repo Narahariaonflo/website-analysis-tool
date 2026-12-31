@@ -120,6 +120,19 @@ class LighthouseCliAdapter(LighthousePort):
             output.unlink(missing_ok=True)
 
         metrics = extract_reported_metrics(report)
+        lcp_audit = (report.get("audits") or {}).get("largest-contentful-paint") or {}
+        if (
+            "largest_contentful_paint" not in metrics
+            and lcp_audit.get("scoreDisplayMode") == "error"
+        ):
+            message = str(
+                lcp_audit.get("errorMessage") or "missing largest_contentful_paint",
+            )
+            raise _failure(
+                "LIGHTHOUSE_INCOMPLETE_METRICS",
+                True,
+                RuntimeError(message[:500]),
+            )
         artifact_ref = None
         if tenant_id and run_id:
             artifact_ref = self._artifact_store.save_text(

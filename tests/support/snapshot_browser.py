@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Mapping, Tuple
 from urllib.error import URLError
@@ -52,6 +53,13 @@ class SnapshotBrowserAdapter:
                 console_events = events
                 break
         links = resolve_links(request.page_url, _HREF_PATTERN.findall(html))
+        layout_primary = None
+        layout_companion = None
+        if request.collect_layout_metrics:
+            layout_primary, layout_companion = _fixture_layout_json(
+                path,
+                request.device_profile.value,
+            )
         return BrowserEvidenceResult(
             page_url=request.page_url,
             dom_summary=html,
@@ -64,6 +72,14 @@ class SnapshotBrowserAdapter:
                 if request.capture_screenshot
                 else None
             ),
+            companion_screenshot_ref=(
+                f"memory://screenshot/{request.run_id}/companion"
+                if request.capture_screenshot
+                and request.capture_companion_screenshot
+                else None
+            ),
+            layout_metrics_json=layout_primary,
+            companion_layout_metrics_json=layout_companion,
             # No DOM to audit here; real axe runs in test_accessibility_axe.py.
             accessibility=(
                 AccessibilityAuditResult(page_url=request.page_url)
@@ -85,3 +101,56 @@ class SnapshotBrowserAdapter:
                 return response.read().decode("utf-8", errors="replace")
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             raise OutboundOperationError("NAVIGATION_FAILED", False) from exc
+
+
+def _layout_json(
+    profile: str,
+    *,
+    overflow: int,
+    small: int = 0,
+    clipped: int = 0,
+    empty_ratio: float = 0.0,
+) -> str:
+    width = 390 if profile == "mobile" else 1280
+    height = 844 if profile == "mobile" else 720
+    summary = (
+        f"profile={profile}; viewport={width}x{height}; "
+        f"horizontal_overflow_px={overflow}; small_text_nodes={small}"
+    )
+    return json.dumps(
+        {
+            "device_profile": profile,
+            "viewport_width": width,
+            "viewport_height": height,
+            "horizontal_overflow_px": overflow,
+            "small_text_count": small,
+            "clipped_text_count": clipped,
+            "large_empty_region_ratio": empty_ratio,
+            "evidence_summary": summary,
+        },
+        separators=(",", ":"),
+    )
+
+
+def _fixture_layout_json(
+    path: str,
+    primary_profile: str,
+) -> tuple[str, str]:
+    """Return primary and companion layout JSON for fixture paths."""
+    companion = "desktop" if primary_profile == "mobile" else "mobile"
+    if "layout_mobile_overflow" in path:
+        primary_overflow = 810 if primary_profile == "mobile" else 0
+        companion_overflow = 0 if companion == "desktop" else 810
+        return (
+            _layout_json(primary_profile, overflow=primary_overflow, small=4),
+            _layout_json(companion, overflow=companion_overflow, small=0),
+        )
+    if "layout_mobile_ok" in path:
+        return (
+            _layout_json(primary_profile, overflow=0),
+            _layout_json(companion, overflow=0),
+        )
+    return (
+        _layout_json(primary_profile, overflow=0),
+        _layout_json(companion, overflow=0),
+    )

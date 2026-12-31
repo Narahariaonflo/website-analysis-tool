@@ -53,9 +53,9 @@ def test_lighthouse_cli_reports_lcp_and_cls(
         artifact_store=store,
         settings=settings,
         retry_policy=RetryPolicy(
-            max_retries=0,
-            base_delay_ms=1,
-            max_delay_ms=1,
+            max_retries=3,
+            base_delay_ms=250,
+            max_delay_ms=1000,
             jitter_ratio=0.0,
         ),
     )

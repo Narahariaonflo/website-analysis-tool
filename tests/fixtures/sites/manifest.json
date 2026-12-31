@@ -22,6 +22,14 @@
       "stories": ["US-006"],
       "expected_categories": ["content", "trust", "conversion"]
     },
+    "layout_mobile_overflow": {
+      "stories": ["US-006"],
+      "expected_categories": ["layout"]
+    },
+    "layout_mobile_ok": {
+      "stories": ["US-006"],
+      "unexpected_titles": ["Horizontal viewport overflow detected"]
+    },
     "content_trust_rich": {
       "stories": ["US-006"],
       "unexpected_titles": [

@@ -25,6 +25,8 @@ def make_heuristic_finding(
     signal: str,
     confidence: float = 0.75,
     location: str = "",
+    evidence_kind: EvidenceKind = EvidenceKind.DOM,
+    artifact_ref: Optional[str] = None,
 ) -> Finding:
     """Create a heuristic observation backed by DOM evidence."""
     description = (
@@ -38,11 +40,12 @@ def make_heuristic_finding(
         description=description,
         page_url=page_url,
         summary=summary,
-        kind=EvidenceKind.DOM,
+        kind=evidence_kind,
         signal=signal,
         locator=f"heuristic:{category}",
         confidence=confidence,
         location=location or summary,
+        artifact_ref=artifact_ref,
     )
 
 
