@@ -309,7 +309,7 @@ Independent testability note: M9–M16 may proceed in parallel after M7 and M8, 
 - **Dependencies:** M7, M8, DOC-07
 - **Stories:** US-006
 - **Acceptance criteria:**
-  1. Missing title/canonical (and approved SEO signals) create evidence-backed findings.
+  1. Missing title/canonical, meta description, heading-outline skips, Open Graph/Twitter gaps, meta noindex, images missing alt (SEO-only when axe did not report `image-alt`), and missing structured data create evidence-backed findings with impact and fix text (no ranking claims).
   2. Affected page URL is always present.
   3. Agent failure records a gap and does not fail the whole run.
 - **Tests required:**

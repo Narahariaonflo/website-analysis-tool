@@ -8,7 +8,25 @@
     },
     "seo_html": {
       "stories": ["US-006"],
-      "expected_titles": ["Missing document title", "Missing canonical link"]
+      "expected_titles": [
+        "Missing document title",
+        "Missing canonical link",
+        "Missing meta description",
+        "Skipped heading level",
+        "Incomplete Open Graph tags",
+        "Images missing alt text (SEO)",
+        "No structured data detected"
+      ]
+    },
+    "seo_rich": {
+      "stories": ["US-006"],
+      "unexpected_titles": [
+        "Missing document title",
+        "Missing canonical link",
+        "Missing meta description",
+        "Incomplete Open Graph tags",
+        "No structured data detected"
+      ]
     },
     "performance": {
       "stories": ["US-007"],
