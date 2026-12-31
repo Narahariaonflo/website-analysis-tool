@@ -14,6 +14,7 @@ from adapters.outbound.browser.playwright_session import (
     RunSlotRegistry,
     browser_connected,
     context_state,
+    stop_driver,
     stop_session,
 )
 from ports.outbound.artifact_store import ArtifactStorePort
@@ -262,8 +263,12 @@ class PlaywrightBrowserAdapter(BrowserPort):
                 stage="session",
             ) from exc
         playwright = await async_playwright().start()
-        browser = await playwright.chromium.launch(
-            headless=True,
-            args=list(self._launch_args),
-        )
+        try:
+            browser = await playwright.chromium.launch(
+                headless=True,
+                args=list(self._launch_args),
+            )
+        except BaseException:
+            await stop_driver(playwright, self._logger)
+            raise
         return playwright, browser

@@ -243,6 +243,15 @@ Status levels (kept separate): **source** verified; **tests** verified (306 coll
 - **Sequential run 2** `7b364aff`: COMPLETED, 2/2 batches (92 s + 27 s), 25/25 pages. Single Chromium main PID (2210) across both batches (new PID vs run 1, no stale process); peak 10 Chromium processes, 1,413,624 KB Chromium RSS, 1 driver; Python RSS 158,696 KB after (+31 MB over run 1); 0 Chromium and 0 drivers immediately after and after 60 s. Container: 5 PIDs, 149 MiB at the end. Each run claimed once (`dispatch.claimed` x1 per run), no abandoned-slot or foreign-loop warnings.
 - **Limits of this evidence:** context-cap enforcement and `close_browser` call count rest on unit tests, not process monitoring. The destructive kill/restart test was not run (out of scope). The one-off 14-minute first-page stall in `399d89bd` has **no proven cause** and did not recur; the new heartbeat/batch logs exist to diagnose it. Duplicate-run prevention and lease semantics were deliberately not changed, so a duplicated run can still occur but each worker now cleans up its own Chromium. Python RSS grew ~85 MB over two runs and was not tracked beyond that. Raw data in gitignored `.tmp/step5/`.
 
+### Step 5 re-verification (2026-12-31)
+
+The record above counted Chromium mains and drivers only; it missed two leaks, both fixed:
+
+- **Zombies:** Python as dispatcher PID 1 never reaped `chrome-headless` children (2 per browser launch). Compose dispatcher now sets `init: true`. Side effect: `stop` delivers SIGTERM effectively (0.3 s, was SIGKILL after 10.3 s); interrupted runs are reclaimed by lease expiry either way.
+- **Driver orphan:** when one page task raised (duplicate worker, `run version conflict`), siblings kept running past `close_run` and left a Playwright driver. Page tasks now settle before the failure propagates (`bounded_page_tasks.py`), and a failed `chromium.launch` stops its driver.
+- **Verified** on Docker against a local 25-page fixture: sequential, concurrent and forced-duplicate runs ended at 0 Chromium, 0 drivers, 0 zombies.
+- **Residual:** a task cancelled inside `async_playwright().start()` can still leave a driver (no current code path cancels captures). Kubernetes manifests not changed or verified.
+
 Next delivery step is **6 — real tools** (separate approved items). Do not start step 6 without explicit approval.
 
 ## 7. Remaining work (next)

@@ -20,6 +20,7 @@ from application.orchestration.agent_task_progress import (
     record_task_on_run,
     start_batch_on_run,
 )
+from application.orchestration.bounded_page_tasks import run_bounded_until_failure
 from application.orchestration.finding_aggregation import FindingAggregationService
 from domain.entities.analysis_run import AnalysisRun, PageTarget
 from domain.entities.analysis_run_record import finding_to_record
@@ -183,79 +184,83 @@ class ProcessInspectionBatch:
         limitations: List[str] = []
         page_durations: List[float] = []
         pages_failed = 0
-        semaphore = asyncio.Semaphore(self._max_parallel_pages)
         lock = asyncio.Lock()
         base_scanned = run.coverage.pages_scanned
 
         async def _one(page: PageTarget) -> None:
             nonlocal pages_failed
-            async with semaphore:
-                if datetime.now(timezone.utc) >= deadline_at:
-                    async with lock:
-                        if "RUN_TIMEOUT" not in limitations:
-                            limitations.append("RUN_TIMEOUT")
-                    return
-                started = time.perf_counter()
-                try:
-                    captured = await self._browser_evidence_collector.collect(
-                        tenant_id=tenant_id,
-                        run_id=run_id,
-                        page_url=page.url,
-                        device_profile=run.preferences.device_profile,
-                        capture_screenshot=self._capture_screenshots,
-                        deadline_at=deadline_at,
-                    )
-                except ValidationError as exc:
-                    async with lock:
-                        pages_failed += 1
-                        limitations.append(f"BROWSER_EVIDENCE_GAP:{page.url}")
-                        limitations.append(str(exc))
-                    payload = {
-                        "tenant_id": tenant_id,
-                        "scan_run_id": run_id,
-                        "page_url": page.url,
-                        "code": str(exc),
-                    }
-                    cause = exc.__cause__
-                    if hasattr(cause, "to_log_context"):
-                        payload.update(dict(cause.to_log_context()))
-                    self._logger.error(
-                        "browser_evidence.collection_failed",
-                        payload,
-                    )
-                    return
-                duration_ms = (time.perf_counter() - started) * 1000
+            if datetime.now(timezone.utc) >= deadline_at:
                 async with lock:
-                    evidence_by_url[page.url] = PageEvidenceRef(
-                        page_url=page.url,
-                        dom_summary=captured.dom_summary,
-                        console_events=captured.console_events,
-                        network_events=captured.network_events,
-                        discovered_links=captured.discovered_links,
-                        screenshot_ref=captured.screenshot_ref,
+                    if "RUN_TIMEOUT" not in limitations:
+                        limitations.append("RUN_TIMEOUT")
+                return
+            started = time.perf_counter()
+            try:
+                captured = await self._browser_evidence_collector.collect(
+                    tenant_id=tenant_id,
+                    run_id=run_id,
+                    page_url=page.url,
+                    device_profile=run.preferences.device_profile,
+                    capture_screenshot=self._capture_screenshots,
+                    deadline_at=deadline_at,
+                )
+            except ValidationError as exc:
+                async with lock:
+                    pages_failed += 1
+                    limitations.append(f"BROWSER_EVIDENCE_GAP:{page.url}")
+                    limitations.append(str(exc))
+                payload = {
+                    "tenant_id": tenant_id,
+                    "scan_run_id": run_id,
+                    "page_url": page.url,
+                    "code": str(exc),
+                }
+                cause = exc.__cause__
+                if hasattr(cause, "to_log_context"):
+                    payload.update(dict(cause.to_log_context()))
+                self._logger.error(
+                    "browser_evidence.collection_failed",
+                    payload,
+                )
+                return
+            duration_ms = (time.perf_counter() - started) * 1000
+            async with lock:
+                evidence_by_url[page.url] = PageEvidenceRef(
+                    page_url=page.url,
+                    dom_summary=captured.dom_summary,
+                    console_events=captured.console_events,
+                    network_events=captured.network_events,
+                    discovered_links=captured.discovered_links,
+                    screenshot_ref=captured.screenshot_ref,
+                )
+                limitations.extend(captured.limitations)
+                if "SCREENSHOT_BUDGET_EXHAUSTED" in captured.limitations:
+                    self._metrics.increment(
+                        "budget.exhausted",
+                        dimensions={
+                            "tenant_id": tenant_id,
+                            "scan_run_id": run_id,
+                            "resource": "screenshots",
+                        },
                     )
-                    limitations.extend(captured.limitations)
-                    if "SCREENSHOT_BUDGET_EXHAUSTED" in captured.limitations:
-                        self._metrics.increment(
-                            "budget.exhausted",
-                            dimensions={
-                                "tenant_id": tenant_id,
-                                "scan_run_id": run_id,
-                                "resource": "screenshots",
-                            },
-                        )
-                    elif self._capture_screenshots and captured.screenshot_ref is None:
-                        limitations.append("SCREENSHOT_GAP")
-                    page_durations.append(duration_ms)
-                    run.coverage = CoverageStats(
-                        pages_discovered=run.coverage.pages_discovered,
-                        pages_eligible=run.coverage.pages_eligible,
-                        pages_planned=run.coverage.pages_planned,
-                        pages_scanned=base_scanned + len(evidence_by_url),
-                    )
-                    self._repository.save_run(run)
+                elif self._capture_screenshots and captured.screenshot_ref is None:
+                    limitations.append("SCREENSHOT_GAP")
+                page_durations.append(duration_ms)
+                run.coverage = CoverageStats(
+                    pages_discovered=run.coverage.pages_discovered,
+                    pages_eligible=run.coverage.pages_eligible,
+                    pages_planned=run.coverage.pages_planned,
+                    pages_scanned=base_scanned + len(evidence_by_url),
+                )
+                self._repository.save_run(run)
 
-        await asyncio.gather(*(_one(page) for page in pages))
+        await run_bounded_until_failure(
+            pages,
+            _one,
+            self._max_parallel_pages,
+            self._logger,
+            {"tenant_id": tenant_id, "scan_run_id": run_id},
+        )
         return evidence_by_url, page_durations, limitations, pages_failed
 
     async def close_browser(self, run_id: str) -> None:
