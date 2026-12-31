@@ -7,6 +7,7 @@ from typing import List, Optional, Sequence
 
 from application.discovery.limitations import (
     INFORMATIONAL_DISCOVERY_LIMITATIONS,
+    PLANNING_TIMEOUT,
     ROBOTS_TXT_DISALLOWS_SEED,
 )
 from application.orchestration.inspection_batch_store import load_batches
@@ -25,7 +26,9 @@ INFORMATIONAL_LIMITATIONS = frozenset(
         "MAX_DEPTH_REACHED",
     },
 ) | INFORMATIONAL_DISCOVERY_LIMITATIONS
-TIMEOUT_LIMITATIONS = frozenset({"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT"})
+TIMEOUT_LIMITATIONS = frozenset(
+    {"RUN_TIMEOUT", "WEBSITE_RUN_TIMEOUT", PLANNING_TIMEOUT},
+)
 PARTIAL_REASON = "partial analysis due to agent or coverage limitations"
 TIMEOUT_REASON = "timeout during the analysis"
 ROBOTS_DISALLOWED_REASON = "robots.txt disallows the submitted URL"

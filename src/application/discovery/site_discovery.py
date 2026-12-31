@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Tuple
+from typing import Callable, Optional, Tuple
 
 from application.discovery import limitations
 from application.discovery.robots_loader import RobotsLoader
 from application.discovery.sitemap_collector import SitemapCollector
+from application.resilience.deadline import Deadline
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class SiteDiscoveryService:
         seed_url: str,
         include_sitemaps: bool,
         submitted_url: str = "",
+        deadline: Optional[Deadline] = None,
     ) -> SiteDiscoveryResult:
         """Return the crawl predicate, sitemap candidates, and limitations.
 
@@ -47,7 +49,7 @@ class SiteDiscoveryService:
         URL as the requester wrote it. When robots.txt cannot be retrieved, only
         the submitted seed is crawlable and nothing is expanded.
         """
-        robots = self._robots_loader.load(seed_url)
+        robots = self._robots_loader.load(seed_url, deadline)
         if not robots.reachable:
             return SiteDiscoveryResult(
                 allows=lambda url: url == seed_url,
@@ -75,6 +77,7 @@ class SiteDiscoveryService:
             robots.rules.sitemaps,
             robots.rules.allows,
             _allows_written,
+            deadline,
         )
         return SiteDiscoveryResult(
             allows=robots.rules.allows,

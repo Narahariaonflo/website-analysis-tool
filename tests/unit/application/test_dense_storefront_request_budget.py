@@ -133,6 +133,7 @@ def _plan_run(
         logger=logger,
         max_discovered_urls=MAX_DISCOVERED_URLS,
         page_analysis_batch_size=20,
+        planning_timeout_seconds=300,
         site_discovery=OpenSiteDiscovery(),
     ).execute("tenant-a", run.run_id)
     return repository

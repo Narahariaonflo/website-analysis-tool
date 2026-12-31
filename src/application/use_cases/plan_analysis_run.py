@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Dict, List, Set, Tuple
 
+from application.discovery import limitations as discovery_limitations
 from application.discovery.site_discovery import (
     SiteDiscoveryResult,
     SiteDiscoveryService,
@@ -13,6 +14,7 @@ from application.orchestration.candidate_url_sanitizer import CandidateUrlSaniti
 from application.orchestration.crawl_planner import CrawlPlannerService
 from application.orchestration.discovery_batch_processor import DiscoveryBatchProcessor
 from application.orchestration.url_origin import url_origin
+from application.resilience.deadline import Deadline, DeadlineExceededError
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import RunState
 from ports.outbound.logger import StructuredLoggerPort
@@ -33,6 +35,7 @@ class PlanAnalysisRun:
         max_discovered_urls: int,
         page_analysis_batch_size: int,
         site_discovery: SiteDiscoveryService,
+        planning_timeout_seconds: int,
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
@@ -43,6 +46,7 @@ class PlanAnalysisRun:
         self._max_discovered_urls = max_discovered_urls
         self._page_analysis_batch_size = page_analysis_batch_size
         self._site_discovery = site_discovery
+        self._planning_timeout_seconds = planning_timeout_seconds
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -55,15 +59,18 @@ class PlanAnalysisRun:
             return
 
         started = time.perf_counter()
+        deadline = Deadline(self._planning_timeout_seconds)
         seed_url = self._crawl_planner.normalize_url(run.target_url.value)
         site = self._site_discovery.discover(
             seed_url,
             include_sitemaps=run.preferences.max_depth > 0,
             submitted_url=run.target_url.value,
+            deadline=deadline,
         )
         refused: Set[str] = set()
+        cut: Set[str] = set()
         discoveries = self._discover(
-            seed_url, run.preferences.max_depth, site, refused
+            seed_url, run.preferences.max_depth, site, refused, deadline, cut
         )
         # The seed's own spelling was already judged by site discovery.
         refused.discard(seed_url)
@@ -78,9 +85,18 @@ class PlanAnalysisRun:
         run.add_pages(list(plan.pages))
         run.coverage = plan.coverage
         limitations = list(run.summary.get("limitations", []))
-        for limitation in site.limitations + plan.limitations:
+        for limitation in site.limitations + tuple(cut) + plan.limitations:
             if limitation not in limitations:
                 limitations.append(limitation)
+        if discovery_limitations.PLANNING_TIMEOUT in limitations:
+            self._logger.warning(
+                "analysis_run.planning_timeout",
+                {
+                    "tenant_id": run.tenant_id,
+                    "scan_run_id": run.run_id,
+                    "planning_timeout_seconds": self._planning_timeout_seconds,
+                },
+            )
         run.summary["limitations"] = limitations
         run.summary["discovery_duration_ms"] = discovery_ms
         self._repository.save_run(run)
@@ -101,8 +117,14 @@ class PlanAnalysisRun:
         max_depth: int,
         site: SiteDiscoveryResult,
         refused: Set[str],
+        deadline: Deadline,
+        cut: Set[str],
     ) -> Dict[str, Tuple[DiscoveredLink, ...]]:
-        """Fetch same-origin neighborhoods needed for bounded planning."""
+        """Fetch same-origin neighborhoods needed for bounded planning.
+
+        ``cut`` receives the timeout limitation when the deadline drops links
+        that could have added pages; links of max-depth pages never do.
+        """
         if not site.allows(seed_url):
             return {}
         origin = url_origin(seed_url)
@@ -114,10 +136,19 @@ class PlanAnalysisRun:
             batch: List[Tuple[str, int]] = []
             while frontier and frontier[0][1] == current_depth:
                 batch.append(frontier.pop(0))
+            if deadline.expired():
+                if current_depth < max_depth:
+                    cut.add(discovery_limitations.PLANNING_TIMEOUT)
+                break
             results = self._discovery_batch_processor.fetch_batch(
                 tuple(page_url for page_url, _depth in batch),
+                deadline,
             )
             for (page_url, depth), result in zip(batch, results):
+                if depth < max_depth and isinstance(
+                    result.error, DeadlineExceededError
+                ):
+                    cut.add(discovery_limitations.PLANNING_TIMEOUT)
                 if result.error is not None:
                     self._logger.warning(
                         "analysis_run.discovery_page_failed",

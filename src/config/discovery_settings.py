@@ -1,4 +1,4 @@
-"""Settings for robots.txt and sitemap discovery."""
+"""Settings for crawl planning: identity, document limits, and time budget."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class CrawlDiscoverySettings:
     sitemap_max_depth: int
     sitemap_max_urls: int
     sitemap_timeout_seconds: int
+    planning_timeout_seconds: int
 
     @classmethod
     def load(
@@ -49,6 +50,7 @@ class CrawlDiscoverySettings:
             sitemap_max_depth=_int("sitemap_max_depth", 2),
             sitemap_max_urls=_int("sitemap_max_urls", 200),
             sitemap_timeout_seconds=_int("sitemap_timeout_seconds", 60),
+            planning_timeout_seconds=_int("planning_timeout_seconds", 300),
         )
         settings.validate()
         return settings
@@ -65,6 +67,7 @@ class CrawlDiscoverySettings:
             "sitemap_max_bytes",
             "sitemap_max_urls",
             "sitemap_timeout_seconds",
+            "planning_timeout_seconds",
         ):
             if getattr(self, name) < 1:
                 raise ValidationError(f"{name.upper()} must be >= 1")

@@ -151,6 +151,7 @@ def _plan_use_case(
         logger=logger,
         max_discovered_urls=max_discovered_urls,
         page_analysis_batch_size=20,
+        planning_timeout_seconds=300,
         site_discovery=OpenSiteDiscovery(),
     )
 

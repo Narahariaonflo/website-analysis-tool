@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 from application.discovery import limitations
 from application.discovery.robots_rules import DEFAULT_MAX_RULES, RobotsRules
-from ports.outbound.document_fetch import TARGET_DENIED, DocumentFetchPort
+from application.resilience.deadline import Deadline, DeadlineExceededError
+from ports.outbound.document_fetch import (
+    TARGET_DENIED,
+    DocumentFetchPort,
+    FetchedDocument,
+)
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.logger import StructuredLoggerPort
 
@@ -40,13 +45,26 @@ class RobotsLoader:
         self._logger = logger
         self._max_rules = max_rules
 
-    def load(self, seed_url: str) -> RobotsOutcome:
+    def load(
+        self,
+        seed_url: str,
+        deadline: Optional[Deadline] = None,
+    ) -> RobotsOutcome:
         """Return rules for the seed origin; a 4xx means there are none."""
         parts = urlsplit(seed_url)
         url = urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
-        try:
+
+        def _fetch() -> FetchedDocument:
             # RFC 9309 follows redirects across hosts; Target Policy still applies.
-            document = self._fetcher.fetch(url, self._max_bytes, lambda _target: True)
+            return self._fetcher.fetch(url, self._max_bytes, lambda _target: True)
+
+        try:
+            document = _fetch() if deadline is None else deadline.call(_fetch)
+        except DeadlineExceededError:
+            return RobotsOutcome(
+                reachable=False,
+                limitations=(limitations.PLANNING_TIMEOUT,),
+            )
         except OutboundOperationError as exc:
             code = (
                 limitations.ROBOTS_TXT_BLOCKED

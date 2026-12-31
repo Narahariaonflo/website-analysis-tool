@@ -140,7 +140,7 @@ def _markdown_coverage(coverage: dict) -> list[str]:
         )
     timeouts = coverage.get("timeouts") or {}
     if timeouts.get("any"):
-        lines.append("- Timeouts: batch or website budget was exceeded")
+        lines.append("- Timeouts: a planning, batch, or website time budget was exceeded")
     batches = coverage.get("batches") or []
     if batches:
         lines.append("- Batches:")
@@ -200,7 +200,7 @@ def _html_scope_lines(coverage: dict) -> str:
     )
     timeouts = coverage.get("timeouts") or {}
     if timeouts.get("any"):
-        extra += "<li>Timeouts: batch or website budget was exceeded</li>"
+        extra += "<li>Timeouts: a planning, batch, or website time budget was exceeded</li>"
     return extra
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from application.discovery.limitations import PLANNING_TIMEOUT
 from application.orchestration.inspection_batch_store import load_batches
 from application.reporting.terminal_outcome import (
     TIMEOUT_LIMITATIONS,
@@ -69,6 +70,7 @@ def build_scan_coverage(run: AnalysisRun, batch_size: int) -> Dict[str, Any]:
         "timeouts": {
             "batch": "RUN_TIMEOUT" in limitations,
             "website": "WEBSITE_RUN_TIMEOUT" in limitations,
+            "planning": PLANNING_TIMEOUT in limitations,
             "any": any(item in TIMEOUT_LIMITATIONS for item in limitations),
         },
     }

@@ -203,6 +203,9 @@ class Container:
             logger=logger,
             max_discovered_urls=settings.max_discovered_urls,
             page_analysis_batch_size=settings.page_analysis_batch_size,
+            planning_timeout_seconds=(
+                settings.crawl_discovery.planning_timeout_seconds
+            ),
             site_discovery=build_site_discovery(
                 settings.crawl_discovery,
                 network.document_fetcher,

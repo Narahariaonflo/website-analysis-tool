@@ -106,5 +106,6 @@
   "sitemap_max_documents": 20,
   "sitemap_max_depth": 2,
   "sitemap_max_urls": 200,
-  "sitemap_timeout_seconds": 60
+  "sitemap_timeout_seconds": 60,
+  "planning_timeout_seconds": 300
 }

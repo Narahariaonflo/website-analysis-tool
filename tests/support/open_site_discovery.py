@@ -13,6 +13,7 @@ class OpenSiteDiscovery:
         seed_url: str,
         include_sitemaps: bool,
         submitted_url: str = "",
+        deadline: object = None,
     ) -> SiteDiscoveryResult:
         """Return an unrestricted result."""
         return SiteDiscoveryResult(allows=lambda _url: True)
