@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from html import escape
+
 from application.reporting.audit_report_composition import AuditReportDocument, FindingView
 from application.reporting.audit_report_sections import SECTION_TITLES
 
@@ -53,13 +55,15 @@ def render_audit_markdown(document: AuditReportDocument) -> str:
         lines.extend(["", "## Additional technical findings", ""])
         for view in document.other_findings:
             lines.extend(_finding_md(view))
-    lines.extend(["", "## Prioritised recommendations", ""])
-    if document.recommendations:
-        for rank, view in document.recommendations:
-            fix = view.finding.recommended_fix or "See finding observation."
-            lines.append(f"{rank}. **{view.finding.title}** — {fix}")
+    lines.extend(["", "## Prioritised remediation roadmap", ""])
+    if document.roadmap:
+        for item in document.roadmap:
+            lines.append(
+                f"{item.rank}. **{_md_text(item.title)}** ({item.severity}) — "
+                f"{_md_text(item.action)}",
+            )
     else:
-        lines.append("_No explicit recommendations attached._")
+        lines.append("_No findings were recorded._")
     lines.extend(
         [
             "",
@@ -67,10 +71,14 @@ def render_audit_markdown(document: AuditReportDocument) -> str:
             "",
             document.methodology,
             "",
-            "## Limitations",
+            document.typography_note,
             "",
         ],
     )
+    if document.methodology_agent_tasks:
+        lines.append(document.methodology_agent_tasks)
+        lines.append("")
+    lines.extend(["", "## Limitations", ""])
     if document.limitations:
         lines.extend(f"- {item}" for item in document.limitations)
     else:
@@ -87,16 +95,21 @@ def _finding_md(view: FindingView) -> list[str]:
         f"- Nature: {nature}",
         f"- Confidence: `{finding.confidence:.0%}`",
         f"- Verification: `{finding.verification_status.value}`",
-        f"- Observation: {finding.description}",
+        f"- Observation: {_md_text(finding.description)}",
     ]
     if view.impact:
-        lines.append(f"- Impact: {view.impact}")
+        lines.append(f"- Impact: {_md_text(view.impact)}")
     if finding.recommended_fix:
-        lines.append(f"- Recommended fix: {finding.recommended_fix}")
+        lines.append(f"- Recommended fix: {_md_text(finding.recommended_fix)}")
     lines.append("- Evidence:")
     for line in view.evidence_lines:
-        lines.append(f"  - {line}")
+        lines.append(f"  - {_md_text(line)}")
     if finding.screenshot_ref:
         lines.append(f"- Screenshot ref: `{finding.screenshot_ref}`")
     lines.append("")
     return lines
+
+
+def _md_text(text: str) -> str:
+    """Prevent page markup in a finding from being interpreted as HTML."""
+    return escape(text, quote=False)

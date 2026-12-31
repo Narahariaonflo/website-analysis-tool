@@ -19,6 +19,7 @@ _REQUIRED_SECTIONS = (
     b"Website overview",
     b"Pages inspected",
     b"Category assessments",
+    b"Prioritised remediation roadmap",
     b"Methodology",
     b"Limitations",
 )
@@ -95,6 +96,96 @@ def test_missing_screenshot_does_not_crash_rendering() -> None:
     html = renderer.render_html(run)
     assert "Horizontal viewport overflow" in html
     assert renderer.render_pdf(run).startswith(b"%PDF")
+
+
+def test_executive_summary_names_high_findings() -> None:
+    """Critical and high findings appear by title in the executive summary."""
+    run = _run_with_finding()
+    run.findings[0] = make_finding(
+        category="seo",
+        severity=Severity.HIGH,
+        title="Missing meta description",
+        description="Page lacks meta description.",
+        page_url="https://example.com/",
+        summary="empty",
+        kind=EvidenceKind.DOM,
+        signal="missing_meta",
+    )
+    run.summary["scan_coverage"] = build_scan_coverage(run, 20)
+    html = SimpleReportRenderer(5).render_html(run)
+    assert "High: Missing meta description" in html
+
+
+def test_roadmap_lists_fix_or_missing_message() -> None:
+    """Roadmap uses recorded fixes or states when none were recorded."""
+    with_fix = make_finding(
+        category="seo",
+        severity=Severity.LOW,
+        title="With fix",
+        description="d",
+        page_url="https://example.com/",
+        summary="s",
+        kind=EvidenceKind.DOM,
+        signal="a",
+        recommended_fix="Add fix.",
+    )
+    without_fix = make_finding(
+        category="seo",
+        severity=Severity.MEDIUM,
+        title="Without fix",
+        description="d",
+        page_url="https://example.com/",
+        summary="s",
+        kind=EvidenceKind.DOM,
+        signal="b",
+    )
+    run = _run_with_finding()
+    run.findings = [with_fix, without_fix]
+    run.summary["affected_urls_by_fingerprint"] = {
+        with_fix.fingerprint: ["https://example.com/"],
+        without_fix.fingerprint: ["https://example.com/"],
+    }
+    run.summary["scan_coverage"] = build_scan_coverage(run, 20)
+    html = SimpleReportRenderer(5).render_html(run)
+    assert "No recommended fix was recorded" in html
+    assert "Add fix." in html
+
+
+def test_privacy_trust_finding_appears_in_security_section() -> None:
+    """Privacy-related trust findings render under Security &amp; privacy."""
+    privacy = make_heuristic_finding(
+        category="trust",
+        severity=Severity.MEDIUM,
+        title="No privacy or policy links observed",
+        observation="No privacy links.",
+        recommendation="Add footer links.",
+        page_url="https://example.com/",
+        summary="privacy",
+        signal="privacy",
+    )
+    run = _run_with_finding()
+    run.findings = [privacy]
+    run.summary["affected_urls_by_fingerprint"] = {
+        privacy.fingerprint: ["https://example.com/"],
+    }
+    run.summary["scan_coverage"] = build_scan_coverage(run, 20)
+    html = SimpleReportRenderer(5).render_html(run)
+    assert "Security &amp; privacy" in html
+    assert "No privacy or policy links observed" in html
+
+
+def test_methodology_omits_zero_agent_task_fraction() -> None:
+    """When agent task counts are zero, methodology avoids a 0 / 0 line."""
+    run = _run_with_finding()
+    run.summary["scan_coverage"] = {
+        "pages_planned": 1,
+        "pages_captured": 1,
+        "agent_tasks_planned": 0,
+        "agent_tasks_completed": 0,
+    }
+    html = SimpleReportRenderer(5).render_html(run)
+    assert "0 / 0" not in html
+    assert "Agent task counts were not recorded" in html
 
 
 def test_publish_run_stores_pdf_artifact() -> None:

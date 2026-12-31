@@ -13,6 +13,7 @@ SECTION_SEO = "seo"
 SECTION_ACCESSIBILITY = "accessibility"
 SECTION_PERFORMANCE = "performance"
 SECTION_SECURITY = "security"
+_PRIVACY_TITLE_HINTS = ("privacy", "policy", "cookie", "gdpr", "terms", "legal")
 
 AUDIT_SECTION_ORDER: Tuple[str, ...] = (
     SECTION_VISUAL_UX,
@@ -33,7 +34,7 @@ SECTION_TITLES: Dict[str, str] = {
     SECTION_SEO: "SEO & discoverability",
     SECTION_ACCESSIBILITY: "Accessibility",
     SECTION_PERFORMANCE: "Performance & speed",
-    SECTION_SECURITY: "Security",
+    SECTION_SECURITY: "Security & privacy",
 }
 
 _CATEGORY_TO_SECTION: Dict[str, str] = {
@@ -69,6 +70,21 @@ def section_for_category(category: str) -> str | None:
     if category in _OTHER_AGENT_CATEGORIES:
         return None
     return None
+
+
+def section_for_finding(finding) -> str | None:
+    """Map a finding to a report section, including privacy-related trust issues."""
+    if finding.category == "security":
+        return SECTION_SECURITY
+    if finding.category == "trust" and _is_privacy_related(finding):
+        return SECTION_SECURITY
+    return section_for_category(finding.category)
+
+
+def _is_privacy_related(finding) -> bool:
+    """Detect privacy or policy heuristic findings without inventing categories."""
+    haystack = f"{finding.title} {finding.description}".lower()
+    return any(marker in haystack for marker in _PRIVACY_TITLE_HINTS)
 
 
 def performance_was_measured(scan_coverage: dict) -> CategoryMeasurementHint:

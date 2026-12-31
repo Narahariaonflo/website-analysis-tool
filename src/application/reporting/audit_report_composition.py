@@ -6,14 +6,16 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from application.reporting.audit_executive_summary import build_executive_summary
+from application.reporting.audit_report_coverage import agent_task_coverage_sentence
 from application.reporting.audit_report_sections import (
     AUDIT_SECTION_ORDER,
     SECTION_TITLES,
     performance_was_measured,
     section_for_category,
+    section_for_finding,
 )
 from application.reporting.scan_coverage import terminal_report_state
-from application.services.assistive_narrative import AssistiveNarrativeService
 from domain.entities.analysis_run import AnalysisRun, Finding
 from domain.services.reporting import build_report_title
 from domain.value_objects.enums import FindingClassification, Severity, VerificationStatus
@@ -48,6 +50,16 @@ class CategoryScore:
 
 
 @dataclass(frozen=True)
+class RoadmapItem:
+    """One prioritised remediation step derived from a recorded finding."""
+
+    rank: int
+    title: str
+    severity: str
+    action: str
+
+
+@dataclass(frozen=True)
 class FindingView:
     """One finding prepared for human report sections."""
 
@@ -77,8 +89,11 @@ class AuditReportDocument:
     category_scores: Tuple[CategoryScore, ...]
     section_findings: Dict[str, Tuple[FindingView, ...]]
     other_findings: Tuple[FindingView, ...]
-    recommendations: Tuple[Tuple[int, FindingView], ...]
+    roadmap: Tuple[RoadmapItem, ...]
     methodology: str
+    methodology_agent_tasks: str
+    typography_note: str
+    font_face_css: str
     limitations: Tuple[str, ...]
     coverage: dict
 
@@ -92,10 +107,7 @@ def compose_audit_report(
     """Build a report document without LLM assistance."""
     coverage = dict(run.summary.get("scan_coverage") or {})
     limitations = _limitations(run)
-    narrative = run.summary.get("narrative") or AssistiveNarrativeService._deterministic_summary(
-        run.findings,
-        limitations,
-    )
+    executive = build_executive_summary(run.findings, limitations)
     affected = run.summary.get("affected_urls_by_fingerprint") or {}
     sample = max(int(affected_url_sample_size), 1)
 
@@ -103,7 +115,7 @@ def compose_audit_report(
     other: List[FindingView] = []
     for finding in run.findings:
         view = _finding_view(finding, affected, sample, resolve_screenshot)
-        section = section_for_category(finding.category)
+        section = section_for_finding(finding)
         if section:
             by_section[section].append(view)
         else:
@@ -115,11 +127,12 @@ def compose_audit_report(
         for key in AUDIT_SECTION_ORDER
         if by_section.get(key) or _section_was_measured(key, coverage, run.findings)
     }
-    recommendations = _prioritized_recommendations(run.findings, affected, sample, resolve_screenshot)
+    roadmap = _remediation_roadmap(run.findings)
     pages = tuple(page.url for page in run.pages)
     overview = _website_overview(run, coverage, pages)
     verdict = _overall_verdict(run, run.findings, limitations)
     methodology = _methodology_text()
+    agent_tasks = agent_task_coverage_sentence(coverage) or ""
 
     return AuditReportDocument(
         title=build_report_title(run),
@@ -127,15 +140,18 @@ def compose_audit_report(
         target_url=run.target_url.value,
         terminal_state=terminal_report_state(run),
         generated_at=run.updated_at.isoformat(),
-        executive_summary=narrative,
+        executive_summary=executive,
         overall_verdict=verdict,
         website_overview=overview,
         pages_inspected=pages,
         category_scores=category_scores,
         section_findings=section_findings,
         other_findings=tuple(other),
-        recommendations=recommendations,
+        roadmap=roadmap,
         methodology=methodology,
+        methodology_agent_tasks=agent_tasks,
+        typography_note="",
+        font_face_css="",
         limitations=tuple(limitations),
         coverage=coverage,
     )
@@ -168,10 +184,10 @@ def _finding_view(
     embed = None
     if finding.screenshot_ref and resolve_screenshot:
         payload = resolve_screenshot(finding.screenshot_ref)
-        if payload:
+        if payload and _is_image_bytes(payload):
             import base64
 
-            mime = "image/png"
+            mime = _image_mime(payload)
             embed = f"data:{mime};base64,{base64.b64encode(payload).decode('ascii')}"
     return FindingView(
         finding=finding,
@@ -195,7 +211,7 @@ def _urls_for(finding: Finding, affected: dict) -> Sequence[str]:
 def _category_scores(findings: Sequence[Finding], coverage: dict) -> Tuple[CategoryScore, ...]:
     by_section: Dict[str, List[Finding]] = defaultdict(list)
     for finding in findings:
-        section = section_for_category(finding.category)
+        section = section_for_finding(finding)
         if section:
             by_section[section].append(finding)
 
@@ -254,36 +270,34 @@ def _rank_name(name: str) -> int:
 
 
 def _section_was_measured(section_id: str, coverage: dict, findings: Sequence[Finding]) -> bool:
-    if any(section_for_category(f.category) == section_id for f in findings):
+    if any(section_for_finding(f) == section_id for f in findings):
         return True
     if section_id == performance_was_measured(coverage).section_id:
         return performance_was_measured(coverage).measured
     return False
 
 
-def _prioritized_recommendations(
-    findings: Sequence[Finding],
-    affected: dict,
-    sample: int,
-    resolve_screenshot: Optional[Callable[[str], Optional[bytes]]],
-) -> Tuple[Tuple[int, FindingView], ...]:
+def _remediation_roadmap(findings: Sequence[Finding]) -> Tuple[RoadmapItem, ...]:
+    """Prioritised fixes from recorded findings only."""
     ordered = sorted(
         findings,
         key=lambda item: (-_SEVERITY_RANK[item.severity], item.title),
     )
-    ranked: List[Tuple[int, FindingView]] = []
-    rank = 1
-    for finding in ordered:
-        if not (finding.recommended_fix or finding.description):
-            continue
-        ranked.append(
-            (
-                rank,
-                _finding_view(finding, affected, sample, resolve_screenshot),
+    items: List[RoadmapItem] = []
+    for rank, finding in enumerate(ordered, start=1):
+        if finding.recommended_fix and finding.recommended_fix.strip():
+            action = finding.recommended_fix.strip()
+        else:
+            action = "No recommended fix was recorded for this finding."
+        items.append(
+            RoadmapItem(
+                rank=rank,
+                title=finding.title,
+                severity=finding.severity.value,
+                action=action,
             ),
         )
-        rank += 1
-    return tuple(ranked)
+    return tuple(items)
 
 
 def _website_overview(run: AnalysisRun, coverage: dict, pages: Sequence[str]) -> str:
@@ -319,6 +333,18 @@ def _overall_verdict(
     partial = " Coverage was incomplete (partial run)." if state == "PARTIAL" else ""
     lim = f" See limitations ({len(limitations)})." if limitations else ""
     return base + partial + lim
+
+
+def _is_image_bytes(payload: bytes) -> bool:
+    """Accept common screenshot formats only."""
+    return payload.startswith(b"\x89PNG\r\n\x1a\n") or payload.startswith(b"\xff\xd8\xff")
+
+
+def _image_mime(payload: bytes) -> str:
+    """Return a MIME type for supported screenshot bytes."""
+    if payload.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    return "image/png"
 
 
 def _methodology_text() -> str:

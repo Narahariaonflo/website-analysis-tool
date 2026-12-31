@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from adapters.outbound.filesystem.audit_report_fonts import audit_font_css
 from adapters.outbound.filesystem.audit_report_html_renderer import render_audit_html
 from adapters.outbound.filesystem.audit_report_markdown_renderer import render_audit_markdown
 from adapters.outbound.filesystem.html_to_pdf import html_to_pdf
@@ -26,23 +27,25 @@ class SimpleReportRenderer(ReportRendererPort):
         self._sample_size = max(int(affected_url_sample_size), 1)
         self._artifact_store = artifact_store
 
-    def render_markdown(self, run: AnalysisRun) -> str:
-        """Render the report in Markdown."""
+    def _compose(self, run: AnalysisRun):
+        """Build the audit document and attach adapter-level typography metadata."""
         document = compose_audit_report(
             run,
             affected_url_sample_size=self._sample_size,
             resolve_screenshot=self._resolve_screenshot,
         )
-        return render_audit_markdown(document)
+        font_css, typography_note = audit_font_css()
+        document.font_face_css = font_css
+        document.typography_note = typography_note
+        return document
+
+    def render_markdown(self, run: AnalysisRun) -> str:
+        """Render the report in Markdown."""
+        return render_audit_markdown(self._compose(run))
 
     def render_html(self, run: AnalysisRun) -> str:
         """Render the report in HTML with escaped untrusted content."""
-        document = compose_audit_report(
-            run,
-            affected_url_sample_size=self._sample_size,
-            resolve_screenshot=self._resolve_screenshot,
-        )
-        return render_audit_html(document)
+        return render_audit_html(self._compose(run))
 
     def render_pdf(self, run: AnalysisRun) -> bytes:
         """Render the report as PDF derived from the HTML layout."""

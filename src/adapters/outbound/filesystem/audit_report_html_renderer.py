@@ -24,7 +24,7 @@ def render_audit_html(document: AuditReportDocument) -> str:
             _category_scores_table(document.category_scores),
             _category_sections(document),
             _other_findings(document),
-            _recommendations(document),
+            _roadmap(document),
             _methodology(document),
             _limitations(document),
         ),
@@ -33,7 +33,7 @@ def render_audit_html(document: AuditReportDocument) -> str:
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<title>"
         f"{escape(document.title)}</title>"
-        f"<style>{AUDIT_REPORT_CSS}</style></head><body><div class=\"sheet\">"
+        f"<style>{document.font_face_css}{AUDIT_REPORT_CSS}</style></head><body><div class=\"sheet\">"
         f"{body}</div></body></html>"
     )
 
@@ -122,8 +122,11 @@ def _finding_html(view: FindingView) -> str:
     shot = ""
     if view.screenshot_embed:
         shot = f"<p><img src=\"{view.screenshot_embed}\" alt=\"Screenshot evidence\"></p>"
-    elif finding.screenshot_ref:
-        shot = f"<p class=\"meta\">Screenshot reference: {escape(finding.screenshot_ref)} (not embedded)</p>"
+    elif finding.screenshot_ref and not view.screenshot_embed:
+        shot = (
+            f"<p class=\"meta\">Screenshot or evidence artifact reference: "
+            f"{escape(finding.screenshot_ref)} (not embedded as an image).</p>"
+        )
     return (
         "<article class=\"finding\">"
         f"<h3>{escape(finding.title)}</h3>"
@@ -138,29 +141,39 @@ def _finding_html(view: FindingView) -> str:
     )
 
 
-def _recommendations(document: AuditReportDocument) -> str:
-    if not document.recommendations:
+def _roadmap(document: AuditReportDocument) -> str:
+    if not document.roadmap:
         return _section(
-            "Prioritised recommendations",
-            "<p>No explicit recommendations were attached to findings.</p>",
+            "Prioritised remediation roadmap",
+            "<p>No findings were recorded; the roadmap is empty.</p>",
         )
-    items = []
-    for rank, view in document.recommendations:
-        fix = view.finding.recommended_fix or "See finding observation and evidence."
-        items.append(
-            f"<div class=\"rec\"><strong>{rank}.</strong> {escape(view.finding.title)} — "
-            f"{escape(fix)}</div>",
+    rows = "".join(
+        (
+            "<tr>"
+            f"<td>{item.rank}</td>"
+            f"<td>{escape(item.title)}</td>"
+            f"<td>{escape(item.severity)}</td>"
+            f"<td>{escape(item.action)}</td>"
+            "</tr>"
         )
-    return _section("Prioritised recommendations", "".join(items))
+        for item in document.roadmap
+    )
+    table = (
+        "<table class=\"scores\"><thead><tr>"
+        "<th>#</th><th>Finding</th><th>Severity</th><th>Recommended action</th>"
+        f"</tr></thead><tbody>{rows}</tbody></table>"
+    )
+    return _section("Prioritised remediation roadmap", table)
 
 
 def _methodology(document: AuditReportDocument) -> str:
-    cov = document.coverage
-    extra = (
-        f"<p>Agent tasks completed: {escape(str(cov.get('agent_tasks_completed', 0)))} / "
-        f"{escape(str(cov.get('agent_tasks_planned', 0)))}.</p>"
-    )
-    return _section("Methodology", f"<p>{escape(document.methodology)}</p>{extra}")
+    parts = [
+        f"<p>{escape(document.methodology)}</p>",
+        f"<p>{escape(document.typography_note)}</p>",
+    ]
+    if document.methodology_agent_tasks:
+        parts.append(f"<p>{escape(document.methodology_agent_tasks)}</p>")
+    return _section("Methodology", "".join(parts))
 
 
 def _limitations(document: AuditReportDocument) -> str:
