@@ -15,3 +15,6 @@ class ReportRendererPort(Protocol):
 
     def render_html(self, run: AnalysisRun) -> str:
         """Render the report in HTML."""
+
+    def render_pdf(self, run: AnalysisRun) -> bytes:
+        """Render the report in PDF."""

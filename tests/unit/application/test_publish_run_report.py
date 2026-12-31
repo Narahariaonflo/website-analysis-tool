@@ -98,11 +98,9 @@ def test_published_report_uses_completed_not_rendering() -> None:
     assert b"State: COMPLETED" in html
     assert b"RENDERING" not in html
     assert "State: `COMPLETED`" in markdown.decode("utf-8")
-    assert b"Scan Coverage / Statistics" in html
-    assert b"Batch 1: 1/1" in html
+    assert b"Executive summary" in html
+    assert b"Category assessments" in html
     assert repo.run.summary["report_state"] == "COMPLETED"
     assert repo.run.summary["aggregation_phase"] == "complete"
-    assert "Full evidence remains in HTML details and JSON preview" in markdown.decode(
-        "utf-8",
-    )
-    assert b"Site agent tasks vs current batch" in html
+    assert b"Methodology" in html
+    assert any(key.endswith(".pdf") for key in store.objects)

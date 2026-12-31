@@ -140,6 +140,7 @@ class Container:
         narrative = AssistiveNarrativeService()
         report_renderer = SimpleReportRenderer(
             affected_url_sample_size=settings.report_affected_url_sample_size,
+            artifact_store=artifact_store,
         )
         retry_policy = RetryPolicy(
             max_retries=settings.max_retries_per_operation,

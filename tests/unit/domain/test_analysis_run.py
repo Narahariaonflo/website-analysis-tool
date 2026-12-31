@@ -53,7 +53,7 @@ def test_completed_run_requires_report_artifact() -> None:
     ):
         run.transition_to(state)
 
-    with pytest.raises(ValidationError, match="need HTML and Markdown"):
+    with pytest.raises(ValidationError, match="HTML, Markdown, and PDF"):
         run.finalize()
 
 
@@ -70,6 +70,7 @@ def test_valid_run_finalizes_and_round_trips() -> None:
         run.transition_to(state)
     run.add_artifact(make_artifact(run, ReportFormat.HTML))
     run.add_artifact(make_artifact(run, ReportFormat.MARKDOWN))
+    run.add_artifact(make_artifact(run, ReportFormat.PDF))
     run.finalize()
 
     restored = AnalysisRun.from_record(run.to_record())
@@ -220,6 +221,7 @@ def test_failure_reason_produces_partial_report() -> None:
     run.failure_reason = "one agent failed"
     run.add_artifact(make_artifact(run, ReportFormat.HTML))
     run.add_artifact(make_artifact(run, ReportFormat.MARKDOWN))
+    run.add_artifact(make_artifact(run, ReportFormat.PDF))
 
     run.finalize()
 
@@ -286,14 +288,14 @@ def test_run_requires_tenant_and_owned_report_artifacts() -> None:
     ):
         run.transition_to(state)
     run.add_artifact(make_artifact(run, ReportFormat.HTML))
-    run.add_artifact(
-        ReportArtifact(
-            artifact_id="artifact-markdown",
-            run_id="another-run",
-            format=ReportFormat.MARKDOWN,
-            storage_ref="report.md",
-            checksum="abc",
-        ),
+    run.add_artifact(make_artifact(run, ReportFormat.MARKDOWN))
+    run.add_artifact(make_artifact(run, ReportFormat.PDF))
+    run.artifacts[-2] = ReportArtifact(
+        artifact_id="artifact-markdown",
+        run_id="another-run",
+        format=ReportFormat.MARKDOWN,
+        storage_ref="report.md",
+        checksum="abc",
     )
 
     with pytest.raises(ValidationError, match="belong"):

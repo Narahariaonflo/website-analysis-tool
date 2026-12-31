@@ -223,8 +223,12 @@ def test_us010_to_us014_report_preview_and_download(
     assert preview["narrative"]
     html = client.get(f"/api/v1/analysis-runs/{run_id}/reports/html")
     markdown = client.get(f"/api/v1/analysis-runs/{run_id}/reports/markdown")
+    pdf = client.get(f"/api/v1/analysis-runs/{run_id}/reports/pdf")
     assert html.status_code == 200
     assert markdown.status_code == 200
+    assert pdf.status_code == 200
+    assert pdf.content.startswith(b"%PDF")
+    assert b"Executive summary" in html.content
     assert "website-health-report_" in html.headers.get(
         "content-disposition",
         html.url,

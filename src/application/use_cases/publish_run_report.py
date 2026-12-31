@@ -57,10 +57,13 @@ class PublishRunReport:
         run.transition_to(RunState.RENDERING)
         markdown = self._report_renderer.render_markdown(run)
         html = self._report_renderer.render_html(run)
+        pdf = self._report_renderer.render_pdf(run)
         markdown_name = f"{run.tenant_id}/{run.run_id}/{uuid4()}.md"
         html_name = f"{run.tenant_id}/{run.run_id}/{uuid4()}.html"
+        pdf_name = f"{run.tenant_id}/{run.run_id}/{uuid4()}.pdf"
         markdown_ref = self._artifact_store.save_text(markdown_name, markdown)
         html_ref = self._artifact_store.save_text(html_name, html)
+        pdf_ref = self._artifact_store.save_bytes(pdf_name, pdf)
         retained_until = run.created_at + timedelta(days=self._report_retention_days)
         run.add_artifact(
             ReportArtifact(
@@ -82,6 +85,16 @@ class PublishRunReport:
                 retention_until=retained_until,
             ),
         )
+        run.add_artifact(
+            ReportArtifact(
+                artifact_id=str(uuid4()),
+                run_id=run.run_id,
+                format=ReportFormat.PDF,
+                storage_ref=pdf_ref,
+                checksum=sha256(pdf).hexdigest(),
+                retention_until=retained_until,
+            ),
+        )
         run.finalize()
         expected = str(run.summary.get("report_state") or "")
         if run.state.value != expected:
@@ -94,7 +107,7 @@ class PublishRunReport:
                 "scan_run_id": run.run_id,
                 "tenant_id": run.tenant_id,
                 "state": run.state.value,
-                "report_formats": ["html", "markdown"],
+                "report_formats": ["html", "markdown", "pdf"],
             },
         )
         return markdown_ref, html_ref
