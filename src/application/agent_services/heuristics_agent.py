@@ -7,6 +7,9 @@ from datetime import datetime, timezone
 from application.agent_services.content_trust_conversion_checks import (
     collect_content_trust_conversion_findings,
 )
+from application.agent_services.visual_layout_heuristic_checks import (
+    collect_visual_layout_findings,
+)
 from application.agents.contracts import AgentResult, AgentTask, PageEvidenceRef
 from domain.value_objects.enums import AgentTaskStatus
 
@@ -18,9 +21,12 @@ class HeuristicsAgentService:
         """Return content, trust, and conversion observations for one page."""
         started = datetime.now(timezone.utc)
         evidence = self._require_evidence(task)
-        findings = collect_content_trust_conversion_findings(
-            task.page_target.url,
-            evidence,
+        findings = (
+            *collect_content_trust_conversion_findings(
+                task.page_target.url,
+                evidence,
+            ),
+            *collect_visual_layout_findings(task.page_target.url, evidence),
         )
         return AgentResult(
             task_id=task.task_id,

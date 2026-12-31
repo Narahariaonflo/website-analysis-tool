@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 import traceback
@@ -9,6 +10,11 @@ from typing import Any, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
 from adapters.outbound.browser.accessibility_pass import audit_page
+from adapters.outbound.browser.layout_metrics import (
+    companion_profile,
+    layout_evaluate_script,
+    viewport_for_profile,
+)
 from adapters.outbound.browser.navigation_guard import NavigationGuard
 from adapters.outbound.browser.playwright_session import (
     RunSlot,
@@ -19,6 +25,7 @@ from adapters.outbound.browser.playwright_session import (
     stop_session,
 )
 from domain.services.link_resolution import MALFORMED_LINKS_SKIPPED, resolve_links
+from domain.value_objects.enums import DeviceProfile
 from ports.outbound.artifact_store import ArtifactStorePort
 from ports.outbound.axe import AxePort
 from ports.outbound.browser import BrowserPort
@@ -86,8 +93,9 @@ class PlaywrightBrowserAdapter(BrowserPort):
             stage = "session"
             _playwright, browser = await self._session(slot)
             stage = "new_context"
+            viewport = viewport_for_profile(request.device_profile)
             context = await browser.new_context(
-                viewport={"width": 1280, "height": 720},
+                viewport=viewport,
                 is_mobile=request.device_profile.value == "mobile",
             )
             stage = "new_page"
@@ -124,8 +132,30 @@ class PlaywrightBrowserAdapter(BrowserPort):
             html = await page.content()
             truncated = len(html) > self._max_dom_chars
             dom_summary = html[: self._max_dom_chars]
+            layout_metrics_json: Optional[str] = None
+            companion_layout_metrics_json: Optional[str] = None
+            companion_screenshot_ref: Optional[str] = None
+            if request.collect_layout_metrics:
+                stage = "layout_metrics"
+                primary_payload = await page.evaluate(layout_evaluate_script())
+                layout_metrics_json = _layout_metrics_json(
+                    request.device_profile,
+                    primary_payload,
+                )
+                stage = "layout_companion"
+                other = companion_profile(request.device_profile)
+                await page.set_viewport_size(viewport_for_profile(other))
+                companion_payload = await page.evaluate(layout_evaluate_script())
+                companion_layout_metrics_json = _layout_metrics_json(
+                    other,
+                    companion_payload,
+                )
             screenshot_ref: Optional[str] = None
             if request.capture_screenshot:
+                if request.collect_layout_metrics:
+                    await page.set_viewport_size(
+                        viewport_for_profile(request.device_profile),
+                    )
                 stage = "screenshot"
                 image = await page.screenshot(full_page=False)
                 stage = "persist"
@@ -136,6 +166,21 @@ class PlaywrightBrowserAdapter(BrowserPort):
                     ),
                     image,
                 )
+                if (
+                    request.collect_layout_metrics
+                    and request.capture_companion_screenshot
+                ):
+                    other = companion_profile(request.device_profile)
+                    await page.set_viewport_size(viewport_for_profile(other))
+                    stage = "screenshot_companion"
+                    companion_image = await page.screenshot(full_page=False)
+                    companion_screenshot_ref = self._artifact_store.save_bytes(
+                        (
+                            f"{request.tenant_id}/{request.run_id}/"
+                            f"{uuid4()}.png"
+                        ),
+                        companion_image,
+                    )
             links = resolve_links(request.page_url, _HREF_PATTERN.findall(html))
             if links.malformed:
                 self._logger.warning(
@@ -151,6 +196,10 @@ class PlaywrightBrowserAdapter(BrowserPort):
             network_snapshot = tuple(network_events)
             audit = None
             if request.run_accessibility and self._accessibility is not None:
+                if request.collect_layout_metrics or companion_screenshot_ref:
+                    await page.set_viewport_size(
+                        viewport_for_profile(request.device_profile),
+                    )
                 stage = "accessibility"
                 audit = await audit_page(self._accessibility, page, request, self._logger)
             return BrowserEvidenceResult(
@@ -164,6 +213,9 @@ class PlaywrightBrowserAdapter(BrowserPort):
                 truncated=truncated,
                 limitations=(MALFORMED_LINKS_SKIPPED,) if links.malformed else (),
                 malformed_links=links.malformed,
+                layout_metrics_json=layout_metrics_json,
+                companion_layout_metrics_json=companion_layout_metrics_json,
+                companion_screenshot_ref=companion_screenshot_ref,
             )
         except OutboundOperationError as exc:
             if exc.stage is None:
@@ -297,3 +349,35 @@ class PlaywrightBrowserAdapter(BrowserPort):
             await stop_driver(playwright, self._logger)
             raise
         return playwright, browser
+
+
+def _layout_metrics_json(
+    profile: DeviceProfile,
+    payload: dict[str, object],
+) -> str:
+    """Serialize evaluate output for application-layer parsing."""
+    small = int(payload.get("smallTextCount", 0))  # type: ignore[arg-type]
+    clipped = int(payload.get("clippedTextCount", 0))  # type: ignore[arg-type]
+    overflow_px = int(payload.get("horizontalOverflowPx", 0))  # type: ignore[arg-type]
+    ratio = float(payload.get("largeEmptyRegionRatio", 0.0))  # type: ignore[arg-type]
+    summary = (
+        f"profile={profile.value}; "
+        f"viewport={payload.get('viewportWidth')}x{payload.get('viewportHeight')}; "
+        f"horizontal_overflow_px={overflow_px}; "
+        f"small_text_nodes={small}; "
+        f"clipped_text_nodes={clipped}; "
+        f"large_empty_region_ratio={ratio:.2f}"
+    )
+    return json.dumps(
+        {
+            "device_profile": profile.value,
+            "viewport_width": int(payload.get("viewportWidth", 0)),  # type: ignore[arg-type]
+            "viewport_height": int(payload.get("viewportHeight", 0)),  # type: ignore[arg-type]
+            "horizontal_overflow_px": overflow_px,
+            "small_text_count": small,
+            "clipped_text_count": clipped,
+            "large_empty_region_ratio": ratio,
+            "evidence_summary": summary,
+        },
+        separators=(",", ":"),
+    )

@@ -135,6 +135,46 @@ def test_us006_to_us009_fixture_agents(
             assert category in body["findings_by_agent"], fixture_name
 
 
+def test_layout_mobile_fixtures_emit_overflow_heuristics(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    fixture_server: FixtureSiteServer,
+) -> None:
+    """Overflow vs responsive fixtures for deterministic mobile layout checks."""
+    client, _container = build_test_client(tmp_path, monkeypatch)
+
+    def _submit_mobile(url: str):
+        return client.post(
+            "/api/v1/analysis-runs",
+            json={
+                "target_url": url,
+                "scan_preferences": {
+                    "max_pages": 1,
+                    "max_depth": 0,
+                    "device_profile": "mobile",
+                },
+            },
+        )
+
+    overflow_run = _submit_mobile(fixture_server.url_for("layout_mobile_overflow"))
+    overflow_preview = client.get(
+        f"/api/v1/analysis-runs/{overflow_run.json()['run_id']}/report",
+    ).json()
+    layout_findings = overflow_preview["findings_by_agent"].get("layout", [])
+    overflow_titles = {item["title"] for item in layout_findings}
+    assert "Horizontal viewport overflow detected" in overflow_titles
+    assert "Mobile vs desktop layout mismatch" in overflow_titles
+
+    ok_run = _submit_mobile(fixture_server.url_for("layout_mobile_ok"))
+    ok_preview = client.get(
+        f"/api/v1/analysis-runs/{ok_run.json()['run_id']}/report",
+    ).json()
+    ok_layout = ok_preview["findings_by_agent"].get("layout", [])
+    assert not any(
+        item["title"] == "Horizontal viewport overflow detected" for item in ok_layout
+    )
+
+
 def test_content_trust_conversion_fixture_heuristics(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,

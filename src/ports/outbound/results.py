@@ -27,6 +27,8 @@ class BrowserCaptureRequest:
     capture_screenshot: bool = False
     attempt: int = 1
     run_accessibility: bool = False
+    collect_layout_metrics: bool = False
+    capture_companion_screenshot: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,9 @@ class BrowserEvidenceResult:
     limitations: Tuple[str, ...] = ()
     malformed_links: Tuple[str, ...] = ()
     accessibility: Optional[AccessibilityAuditResult] = None
+    layout_metrics_json: Optional[str] = None
+    companion_layout_metrics_json: Optional[str] = None
+    companion_screenshot_ref: Optional[str] = None
 
 
 @dataclass(frozen=True)

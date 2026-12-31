@@ -55,19 +55,23 @@ class BrowserEvidenceCollector:
         capture_screenshot: bool,
         deadline_at: Optional[datetime] = None,
         run_accessibility: bool = False,
+        collect_layout_metrics: bool = False,
     ) -> BrowserEvidenceResult:
         """Collect one page of evidence under screenshot budget controls."""
         screenshot_reservation: Optional[str] = None
+        companion_screenshot = capture_screenshot and collect_layout_metrics
         budget_limitations: tuple[str, ...] = ()
         if capture_screenshot:
             screenshot_reservation = f"screenshot:{uuid4()}"
+            amount = 2.0 if companion_screenshot else 1.0
             decision = self._cost_governor.reserve(
                 run_id=run_id,
                 reservation_id=screenshot_reservation,
-                amounts={"screenshots": 1.0},
+                amounts={"screenshots": amount},
             )
             if not decision.allowed:
                 capture_screenshot = False
+                companion_screenshot = False
                 screenshot_reservation = None
                 budget_limitations = ("SCREENSHOT_BUDGET_EXHAUSTED",)
                 self._logger.warning(
@@ -83,12 +87,19 @@ class BrowserEvidenceCollector:
             capture_screenshot=capture_screenshot,
             deadline_at=deadline_at,
             run_accessibility=run_accessibility,
+            collect_layout_metrics=collect_layout_metrics,
+            capture_companion_screenshot=companion_screenshot,
         )
         masked = self._mask_result(raw)
         persisted = self._persist(tenant_id, run_id, masked)
 
         if screenshot_reservation is not None:
-            actual = {"screenshots": 1.0 if persisted.screenshot_ref else 0.0}
+            shot_count = 0.0
+            if persisted.screenshot_ref is not None:
+                shot_count += 1.0
+            if persisted.companion_screenshot_ref is not None:
+                shot_count += 1.0
+            actual = {"screenshots": shot_count}
             self._cost_governor.reconcile(run_id, screenshot_reservation, actual)
             if capture_screenshot and persisted.screenshot_ref is None:
                 self._logger.warning(
@@ -113,6 +124,8 @@ class BrowserEvidenceCollector:
         capture_screenshot: bool,
         deadline_at: Optional[datetime],
         run_accessibility: bool,
+        collect_layout_metrics: bool,
+        capture_companion_screenshot: bool,
     ) -> BrowserEvidenceResult:
         """Retry only classified retryable browser failures with jittered backoff."""
         attempt = {"n": 0}
@@ -127,6 +140,8 @@ class BrowserEvidenceCollector:
                 capture_screenshot=capture_screenshot,
                 attempt=attempt["n"],
                 run_accessibility=run_accessibility,
+                collect_layout_metrics=collect_layout_metrics,
+                capture_companion_screenshot=capture_companion_screenshot,
             )
             try:
                 return await self._browser.capture_page(request)

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mobile overflow fixture</title>
+    <style>
+      .wide {
+        width: 1200px;
+        background: #cce5ff;
+        padding: 1rem;
+      }
+      .tiny {
+        font-size: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Overflow on narrow viewports</h1>
+    <div class="wide">
+      <p class="tiny">Tiny disclaimer text repeated for measurement.</p>
+      <p class="tiny">Another tiny line for the layout heuristic.</p>
+      <p class="tiny">Third tiny line for the layout heuristic.</p>
+      <p>This block is intentionally wider than a 390px mobile viewport.</p>
+    </div>
+  </body>
+</html>

@@ -75,11 +75,11 @@ The Orchestrator is an application service. It may use assistive AI through a po
 | HTML Document | Structure, semantics, forms, language, viewport | HTML snapshot | `HtmlAnalysisPort` |
 | Security | Client-side secret patterns, mixed content, forms, headers | HTML/assets/headers | `SecretScanPort`, `HeaderProbePort` |
 | Accessibility | Basic automated accessibility violations | Rendered page target | `AxePort` |
-| Heuristics | Deterministic content, trust, and conversion observations (not reproduced defects) | Shared page snapshot + link evidence | `PageEvidenceRef` |
+| Heuristics | Deterministic content, trust, conversion, and layout observations (not reproduced defects) | Shared page snapshot, optional screenshots, in-page layout metrics | `PageEvidenceRef` |
 
 Report generation, target policy, crawling, and cost governance are services—not specialised analysis agents.
 
-Heuristic findings use categories `content`, `trust`, and `conversion`, include confidence below 1.0, and state explicitly that absence of a signal is missing evidence—not a factual claim about the business.
+Heuristic findings use categories `content`, `trust`, `conversion`, and `layout`, include confidence below 1.0, and state explicitly that absence of a signal is missing evidence—not a factual claim about the business. Layout checks measure viewport overflow, very small text, clipped overflow containers, sparse viewport bands, and mobile-vs-desktop metric deltas from a companion viewport resize in the same capture session (not pixel-level design review). Missing screenshots or layout metrics surface as run limitations (`SCREENSHOT_GAP`, `LAYOUT_METRICS_GAP`) while other checks continue.
 
 ---
 
