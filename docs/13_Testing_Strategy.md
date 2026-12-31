@@ -175,7 +175,8 @@ The repository owns versioned local fixture sites:
 | Fixture | Required signals |
 |---|---|
 | `healthy` | Valid baseline with no intentional high findings |
-| `seo_html` | Missing/duplicate metadata, heading/semantic defects |
+| `seo_html` | Missing title/canonical/meta description, skipped heading levels, incomplete Open Graph, missing image alt (SEO), no structured data |
+| `seo_rich` | Core SEO/social/JSON-LD signals present (no intentional SEO gaps) |
 | `performance` | Fixed slow/large resources and metric thresholds |
 | `latency` | Deterministic DNS/TLS/TTFB/document and slow-resource thresholds |
 | `links` | Broken, malformed, redirect-chain, excluded links |
