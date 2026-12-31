@@ -19,6 +19,7 @@ _UI_ASSETS = Path(__file__).resolve().parent.parent / "ui" / "assets"
 from adapters.inbound.api.health import register_operational_routes
 from adapters.inbound.ui.home_page import render_home_page
 from application.dto.analysis import StartAnalysisRequest
+from application.reporting.json_preview import build_report_preview
 from bootstrap.container import Container
 from config.environment import LOCAL_ENVIRONMENTS
 from domain.exceptions.errors import ValidationError
@@ -86,16 +87,30 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
     ) -> Union[Dict[str, object], JSONResponse]:
         """Create a new analysis run and schedule processing."""
         preferences = payload.scan_preferences or ScanPreferencesPayload()
+        effective_max_pages = (
+            preferences.max_pages
+            if preferences.max_pages is not None
+            else dependencies.settings.max_pages_ceiling
+        )
+        if effective_max_pages > dependencies.settings.max_pages_ceiling:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": (
+                            "max_pages must be <= "
+                            f"{dependencies.settings.max_pages_ceiling}"
+                        ),
+                    },
+                },
+            )
         try:
             run = dependencies.start_analysis_run.execute(
                 StartAnalysisRequest(
                     tenant_id=dependencies.settings.development_tenant_id,
                     target_url=payload.target_url,
-                    max_pages=(
-                        preferences.max_pages
-                        if preferences.max_pages is not None
-                        else dependencies.settings.page_analysis_batch_size
-                    ),
+                    max_pages=effective_max_pages,
                     max_depth=(
                         preferences.max_depth
                         if preferences.max_depth is not None
@@ -185,33 +200,10 @@ def create_app(container: Optional[Container] = None) -> FastAPI:
                 status_code=404,
                 content={"error": {"code": "REPORT_NOT_FOUND", "message": "report not ready"}},
             )
-        findings_by_agent: Dict[str, List[Dict[str, object]]] = {}
-        for finding in run.findings:
-            findings_by_agent.setdefault(finding.category, []).append(
-                {
-                    "title": finding.title,
-                    "severity": finding.severity.value,
-                    "description": finding.description,
-                    "fingerprint": finding.fingerprint,
-                    "page_url": finding.evidence[0].page_url,
-                    "location": finding.location,
-                    "evidence_summary": finding.evidence[0].summary,
-                },
-            )
-        return {
-            "run_id": run.run_id,
-            "state": run.state.value,
-            "target_url": run.target_url.value,
-            "narrative": run.summary.get("narrative"),
-            "findings_by_agent": findings_by_agent,
-            "limitations": run.summary.get("limitations", []),
-            "links": {
-                "html_download": f"/api/v1/analysis-runs/{run_id}/reports/html",
-                "markdown_download": (
-                    f"/api/v1/analysis-runs/{run_id}/reports/markdown"
-                ),
-            },
-        }
+        return build_report_preview(
+            run,
+            dependencies.settings.report_affected_url_sample_size,
+        )
 
     @app.get("/api/v1/analysis-runs/{run_id}/reports/{report_format}", response_model=None)
     def download_report(

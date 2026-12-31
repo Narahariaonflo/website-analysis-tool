@@ -25,6 +25,7 @@ class BrowserCaptureRequest:
     page_url: str
     device_profile: DeviceProfile
     capture_screenshot: bool = False
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,8 @@ class LinkCheckResult:
     target_url: str
     status_code: int
     redirect_chain: Tuple[str, ...] = ()
+    error_kind: str = ""
+    probe_method: str = "HEAD"
 
 
 @dataclass(frozen=True)

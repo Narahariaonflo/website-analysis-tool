@@ -9,13 +9,14 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`, `05_Low_Level_Design.md`, `06_API_Specification.md` (Approved) |
 | Downstream | `08_Database_Design.md`, `09_AI_Architecture.md`, `10_Security.md`, `11_Guardrails.md`, `13_Testing_Strategy.md` |
-| Last updated | 2026-08-06 |
+| Last updated | 2026-09-17 |
+| Binding architecture | `tasks/intended-architecture.md` |
 
 ---
 
 ## 1. Purpose and principles
 
-This document defines agent responsibilities, contracts, execution topology, browser-sharing rules, parallelism, retries, permissions, and failure isolation.
+This document defines agent responsibilities, contracts, execution topology, browser-sharing rules, parallelism, retries, permissions, and failure isolation. Browser lifecycle (one Chromium per run; isolated context per page) and progress counters follow `tasks/intended-architecture.md`. Fixture Lighthouse/axe and unwired LLM are **gaps**, not the architecture.
 
 1. Agents are orchestrated workers, not an autonomous conversational swarm.
 2. The Orchestrator owns workflow state; agents cannot schedule arbitrary work.
@@ -69,7 +70,7 @@ The Orchestrator is an application service. It may use assistive AI through a po
 | SEO | Metadata, headings, structured/social data | Shared page snapshot | `HtmlAnalysisPort`, `PageEvidenceRef` |
 | Performance | Lighthouse metrics and optimization signals | Page URL/profile | `LighthousePort`, optional `PsiPort` |
 | Latency | DNS/TLS/TTFB/document/resource timing | Network timeline | `HeaderProbePort`, `BrowserPort` |
-| Broken Link | Internal/external status, redirects, missing resources, malformed URLs under probe budget | Extracted links | `LinkCheckPort` |
+| Broken Link | Internal/external status, redirects, missing resources, malformed URLs under probe budget. Classify from the **final** response after redirects. HEAD is verified with GET when HEAD is non-success; a successful GET overrides a misleading HEAD. Confirmed broken is 404/410 on that final response only. 403/401 = blocked, 405 = method_not_allowed, 429 = rate_limited, 5xx = server_error, transport `0` = network_failure, policy deny is not a probe. Do not title non-404/410 classes as confirmed broken. | Extracted links | `LinkCheckPort` |
 | Console | JS errors, rejected promises, failed loads, warnings | Console events | `PageEvidenceRef` from `BrowserPort` |
 | HTML Document | Structure, semantics, forms, language, viewport | HTML snapshot | `HtmlAnalysisPort` |
 | Security | Client-side secret patterns, mixed content, forms, headers | HTML/assets/headers | `SecretScanPort`, `HeaderProbePort` |
@@ -181,7 +182,7 @@ The coordinator uses bounded queues and semaphores. It must:
 - check budget before each task/tool reservation;
 - preserve completed results when capacity decreases;
 - avoid unbounded task creation;
-- emit progress counters matching the API contract.
+- emit progress counters matching the API contract after each terminal agent task (site-wide cumulative plus current-batch), persisted on `save_run` payload only.
 
 Exact concurrency values are configuration owned by `11_Guardrails.md`.
 

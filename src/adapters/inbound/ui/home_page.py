@@ -93,6 +93,7 @@ def render_home_page(poll_timeout_seconds: int = 930) -> str:
           <p id="downloads" class="downloads"></p>
         </div>
         <p id="narrative" class="narrative"></p>
+        <section id="coverage" class="coverage" hidden></section>
         <dl id="census" class="census"></dl>
         <div id="limitations" class="limitations"></div>
         <ol id="findings" class="findings"></ol>

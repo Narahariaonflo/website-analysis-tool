@@ -74,6 +74,7 @@ class FakeS3Client:
     def __init__(self) -> None:
         """Initialize object storage."""
         self.objects: dict[tuple[str, str], dict[str, Any]] = {}
+        self.get_calls = 0
 
     def put_object(self, **kwargs: Any) -> None:
         """Store an object and its metadata."""
@@ -91,6 +92,7 @@ class FakeS3Client:
 
     def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
         """Load an object body."""
+        self.get_calls += 1
         item = self.objects[(Bucket, Key)]
 
         class Body:
@@ -158,6 +160,7 @@ def test_s3_objects_are_private_immutable_and_checksummed() -> None:
     client = FakeS3Client()
     store = S3ArtifactStore("reports", client_factory=lambda: client)
     store.save_bytes("tenant-a/run/report.md", b"one")
+    assert client.get_calls == 0
 
     put = next(iter(client.objects.values()))
     assert put["ACL"] == "private"

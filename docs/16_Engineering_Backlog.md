@@ -369,7 +369,7 @@ Independent testability note: M9–M16 may proceed in parallel after M7 and M8, 
 - **Dependencies:** M6, M8, DOC-07, DOC-11
 - **Stories:** US-008
 - **Acceptance criteria:**
-  1. In-scope broken links produce findings with source, target, and status evidence.
+  1. In-scope broken links produce findings with source, target, and status evidence. Confirmed broken requires a final 404/410 after redirects; a successful GET overrides a misleading HEAD. 403, 405, 429, and network `0` are separate classes, not confirmed broken.
   2. Redirect/malformed URL issues are reported with evidence.
   3. External-link validation is enabled by default; explicit disable records a report coverage limitation.
 - **Tests required:**

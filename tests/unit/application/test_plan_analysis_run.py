@@ -93,10 +93,12 @@ class RecordingLogger:
     def __init__(self) -> None:
         """Initialize event storage."""
         self.events: list[str] = []
+        self.contexts: list[dict[str, object]] = []
 
     def info(self, event: str, context: Optional[Mapping[str, object]] = None) -> None:
         """Record info events."""
         self.events.append(event)
+        self.contexts.append(dict(context or {}))
 
     def error(self, event: str, context: Optional[Mapping[str, object]] = None) -> None:
         """Record error events."""
@@ -147,6 +149,7 @@ def _plan_use_case(
         candidate_sanitizer=_sanitizer(),
         logger=logger,
         max_discovered_urls=max_discovered_urls,
+        page_analysis_batch_size=20,
     )
 
 
@@ -185,6 +188,8 @@ def test_plan_analysis_run_persists_bounded_queue() -> None:
     assert planned.coverage.pages_planned == 2
     assert "MAX_PAGES_REACHED" in planned.summary["limitations"]
     assert logger.events[-1] == "analysis_run.planned"
+    assert logger.contexts[-1]["page_analysis_batch_size"] == 20
+    assert logger.contexts[-1]["pages_planned"] == 2
 
     _plan_use_case(repository, logger, policy, FakeDiscovery()).execute(
         "tenant-a",

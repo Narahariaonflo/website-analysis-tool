@@ -6,13 +6,18 @@ import asyncio
 from pathlib import Path
 from typing import Mapping, Optional
 
+import pytest
+
 from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
 from application.evidence.browser_evidence_collector import BrowserEvidenceCollector
 from application.limit_services.cost_governor import InMemoryCostGovernor
 from application.security.sensitive_data_masker import SensitiveDataMasker
 from domain.value_objects.enums import DeviceProfile
+from domain.value_objects.operational import RetryPolicy
 from ports.outbound.errors import OutboundOperationError
 from ports.outbound.results import BrowserCaptureRequest, BrowserEvidenceResult
+
+_RETRY = RetryPolicy(max_retries=1, base_delay_ms=1, max_delay_ms=1, jitter_ratio=0.0)
 
 
 class FakeBrowser:
@@ -92,7 +97,7 @@ def test_collector_masks_and_persists_evidence(tmp_path: Path) -> None:
             ),
         ),
         logger=RecordingLogger(),
-        max_retries=1,
+        retry_policy=_RETRY,
     )
 
     result = asyncio.run(
@@ -129,7 +134,12 @@ def test_collector_skips_screenshot_when_budget_exhausted(tmp_path: Path) -> Non
         cost_governor=governor,
         masker=SensitiveDataMasker(()),
         logger=logger,
-        max_retries=0,
+        retry_policy=RetryPolicy(
+            max_retries=0,
+            base_delay_ms=1,
+            max_delay_ms=1,
+            jitter_ratio=0.0,
+        ),
     )
 
     result = asyncio.run(
@@ -145,3 +155,96 @@ def test_collector_skips_screenshot_when_budget_exhausted(tmp_path: Path) -> Non
     assert result.screenshot_ref is None
     assert "SCREENSHOT_BUDGET_EXHAUSTED" in result.limitations
     assert "browser_evidence.screenshot_budget_exhausted" in logger.events
+
+
+def test_collector_raises_provider_detail_not_bare_code(tmp_path: Path) -> None:
+    """Terminal capture failures must include Playwright type and message."""
+    from domain.exceptions.errors import ValidationError
+
+    class DetailedBrowser:
+        async def capture_page(self, request: BrowserCaptureRequest):
+            raise OutboundOperationError(
+                "BROWSER_CAPTURE_FAILED",
+                False,
+                cause_type="TargetClosedError",
+                cause_message="Target closed",
+                stage="goto",
+                attempt=request.attempt,
+            )
+
+        async def close_run(self, run_id: str) -> None:
+            del run_id
+
+    logger = RecordingLogger()
+    collector = BrowserEvidenceCollector(
+        browser=DetailedBrowser(),
+        artifact_store=FilesystemArtifactStore(tmp_path),
+        cost_governor=InMemoryCostGovernor(
+            max_pages=10,
+            max_depth=2,
+            resource_limits={"screenshots": 1},
+            policy_version="test",
+        ),
+        masker=SensitiveDataMasker(()),
+        logger=logger,
+        retry_policy=RetryPolicy(
+            max_retries=0,
+            base_delay_ms=1,
+            max_delay_ms=1,
+            jitter_ratio=0.0,
+        ),
+    )
+    with pytest.raises(ValidationError) as exc:
+        asyncio.run(
+            collector.collect(
+                tenant_id="tenant-a",
+                run_id="run-a",
+                page_url="https://example.com/",
+                device_profile=DeviceProfile.DESKTOP,
+                capture_screenshot=False,
+            ),
+        )
+    assert "TargetClosedError" in str(exc.value)
+    assert "BROWSER_CAPTURE_FAILED" in str(exc.value)
+    assert "browser_evidence.capture_attempt_failed" in logger.events
+
+
+def test_collector_retries_with_configured_backoff(tmp_path: Path) -> None:
+    """Retryable capture failures wait using RetryPolicy, not an immediate loop."""
+    sleeps: list[float] = []
+
+    async def sleeper(delay: float) -> None:
+        sleeps.append(delay)
+
+    browser = FakeBrowser(fail_times=1)
+    collector = BrowserEvidenceCollector(
+        browser=browser,
+        artifact_store=FilesystemArtifactStore(tmp_path),
+        cost_governor=InMemoryCostGovernor(
+            max_pages=10,
+            max_depth=2,
+            resource_limits={"screenshots": 1},
+            policy_version="test",
+        ),
+        masker=SensitiveDataMasker(()),
+        logger=RecordingLogger(),
+        retry_policy=RetryPolicy(
+            max_retries=1,
+            base_delay_ms=40,
+            max_delay_ms=40,
+            jitter_ratio=0.0,
+        ),
+        sleeper=sleeper,
+    )
+    result = asyncio.run(
+        collector.collect(
+            tenant_id="tenant-a",
+            run_id="run-a",
+            page_url="https://example.com/",
+            device_profile=DeviceProfile.DESKTOP,
+            capture_screenshot=False,
+        ),
+    )
+    assert result.page_url == "https://example.com/"
+    assert browser.calls == 2
+    assert sleeps == [0.04]

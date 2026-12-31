@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
 
@@ -26,6 +27,7 @@ class PlanAnalysisRun:
         candidate_sanitizer: CandidateUrlSanitizer,
         logger: StructuredLoggerPort,
         max_discovered_urls: int,
+        page_analysis_batch_size: int,
     ) -> None:
         """Store planning dependencies."""
         self._repository = repository
@@ -34,6 +36,7 @@ class PlanAnalysisRun:
         self._candidate_sanitizer = candidate_sanitizer
         self._logger = logger
         self._max_discovered_urls = max_discovered_urls
+        self._page_analysis_batch_size = page_analysis_batch_size
 
     def execute(self, tenant_id: str, run_id: str) -> None:
         """Plan pages for a run already in PLANNING state."""
@@ -45,10 +48,12 @@ class PlanAnalysisRun:
         if run.pages:
             return
 
+        started = time.perf_counter()
         discoveries = self._discover(
             self._crawl_planner.normalize_url(run.target_url.value),
             run.preferences.max_depth,
         )
+        discovery_ms = int((time.perf_counter() - started) * 1000)
         plan = self._crawl_planner.build_queue(
             run.target_url.value,
             run.preferences,
@@ -61,6 +66,7 @@ class PlanAnalysisRun:
             if limitation not in limitations:
                 limitations.append(limitation)
         run.summary["limitations"] = limitations
+        run.summary["discovery_duration_ms"] = discovery_ms
         self._repository.save_run(run)
         self._logger.info(
             "analysis_run.planned",
@@ -69,7 +75,7 @@ class PlanAnalysisRun:
                 "scan_run_id": run.run_id,
                 "state": run.state.value,
                 "pages_planned": plan.coverage.pages_planned,
-                "page_analysis_batch_size": run.preferences.max_pages,
+                "page_analysis_batch_size": self._page_analysis_batch_size,
             },
         )
 

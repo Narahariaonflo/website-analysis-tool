@@ -1,6 +1,11 @@
 # High Level Design (HLD)
 ## AI Website Health Orchestrator Agent
 
+> **Supersession (2026-09-17):** This file is **historical intent** (v2.0, 2026-07-30).  
+> Binding target architecture: [`tasks/intended-architecture.md`](../tasks/intended-architecture.md).  
+> This HLD must **not** override that file for decisions changed there, including: omitted `max_pages` → `MAX_PAGES_CEILING` (100); persisted inspection batches of `PAGE_ANALYSIS_BATCH_SIZE` (20); batch size is not the page cap; `RUN_TIMEOUT_SECONDS` per batch and `WEBSITE_RUN_TIMEOUT_SECONDS` for the site; Docker enqueue-only + leased dispatcher; live agent-task progress (not `pages_scanned × agents`); published reports show terminal `COMPLETED`/`PARTIAL` never `RENDERING`; crawl ceilings as limitations not automatic `PARTIAL`; one Chromium per run; link classification; Tools/DB gaps.  
+> Where intended architecture is silent, this HLD still applies (eight agents, evidence-first, read-only, no Git/PR/deploy).
+
 ---
 
 ## 1. Document Metadata
@@ -12,7 +17,7 @@
 | **Document Type** | High Level Design (HLD) |
 | **Document ID** | ORCA-HLD-004 |
 | **Version** | 2.0 |
-| **Status** | Approved |
+| **Status** | Approved (historical). Binding runtime architecture: `tasks/intended-architecture.md` |
 | **Scope** | Website Analysis MVP (read-only) |
 | **Source of truth** | `HLD_WEB_Agent_Focused_MVP_v2.docx` (imported and expanded herein) |
 | **Audience** | Software Engineers, AI Engineers, DevOps/Platform Engineers, QA Engineers, Product Managers, Security Reviewers |
@@ -46,8 +51,8 @@
 
 ### Normative statement
 
-> **This HLD (v2.0) is the binding architecture for the Website Analysis MVP.**  
-> Where earlier docs describe GitHub integration, pull requests, patches, or deployment as near-term capabilities, those capabilities are **out of scope for MVP** per §9 and must not appear in MVP LLD/API/implementation.
+> **Historical:** This HLD (v2.0) defined the Website Analysis MVP product and agent catalog.  
+> **Binding now:** `tasks/intended-architecture.md`. Where earlier docs describe GitHub integration, pull requests, patches, or deployment as near-term capabilities, those remain **out of scope** per §9.
 
 ---
 

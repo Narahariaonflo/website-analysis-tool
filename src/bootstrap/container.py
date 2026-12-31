@@ -14,6 +14,7 @@ from adapters.outbound.filesystem.artifact_store import FilesystemArtifactStore
 from adapters.outbound.filesystem.report_renderer import SimpleReportRenderer
 from adapters.outbound.network.html_link_discovery import HtmlLinkDiscovery
 from adapters.outbound.network.http_html_fetcher import HttpHtmlFetcher
+from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
 from adapters.outbound.network.simple_header_probe import SimpleHeaderProbeAdapter
 from adapters.outbound.network.socket_dns_resolver import SocketDnsResolver
 from adapters.outbound.observability.in_memory_metrics import InMemoryMetricsAdapter
@@ -21,6 +22,7 @@ from adapters.outbound.observability.structured_logger import JsonStructuredLogg
 from adapters.outbound.postgres.scan_repository import PostgresScanRepository
 from adapters.outbound.s3.artifact_store import S3ArtifactStore
 from adapters.outbound.sqlite.scan_repository import SqliteScanRepository
+from application.agent_services.cached_link_check import CachedLinkCheck
 from application.evidence.browser_evidence_collector import BrowserEvidenceCollector
 from application.limit_services.cost_governor import InMemoryCostGovernor
 from application.orchestration.agent_execution_coordinator import (
@@ -35,11 +37,13 @@ from application.orchestration.finding_aggregation import FindingAggregationServ
 from application.policy_services.target_policy import TargetPolicyService
 from application.security.sensitive_data_masker import SensitiveDataMasker
 from application.services.assistive_narrative import AssistiveNarrativeService
+from application.use_cases.aggregate_inspection_batches import AggregateInspectionBatches
 from application.use_cases.dispatch_queued_runs import DispatchQueuedRuns
 from application.use_cases.expire_retained_data import ExpireRetainedData
 from application.use_cases.get_run_status import GetRunStatus
 from application.use_cases.plan_analysis_run import PlanAnalysisRun
 from application.use_cases.process_analysis_run import ProcessAnalysisRun
+from application.use_cases.process_inspection_batch import ProcessInspectionBatch
 from application.use_cases.publish_run_report import PublishRunReport
 from application.use_cases.run_scan_worker import RunScanWorker
 from application.use_cases.start_analysis_run import StartAnalysisRun
@@ -48,6 +52,7 @@ from bootstrap.agent_handlers import build_agent_handlers
 from config.environment import EXTERNAL_PERSISTENCE_ENVIRONMENTS, LOCAL_ENVIRONMENTS
 from config.settings import Settings
 from domain.exceptions.errors import ValidationError
+from domain.value_objects.operational import RetryPolicy
 from ports.outbound.artifact_store import ArtifactStorePort
 from ports.outbound.browser import BrowserPort
 from ports.outbound.dns_resolver import DnsResolverPort
@@ -109,7 +114,7 @@ class Container:
             allow_loopback_targets=settings.allow_loopback_targets,
         )
         cost_governor = cost_governor or InMemoryCostGovernor(
-            max_pages=settings.page_analysis_batch_size,
+            max_pages=settings.max_pages_ceiling,
             max_depth=settings.max_depth_ceiling,
             resource_limits=settings.resource_limits,
             policy_version=settings.guardrail_policy_version,
@@ -136,10 +141,25 @@ class Container:
             navigation_timeout_ms=settings.page_navigation_timeout_seconds * 1000,
             max_dom_chars=settings.max_dom_chars,
             launch_args=_browser_launch_args(),
+            logger=logger,
+            configured_concurrency=settings.max_parallel_pages_per_run,
+            max_browser_contexts=settings.max_browser_contexts_per_run,
         )
         header_probe = SimpleHeaderProbeAdapter(
             target_policy=target_policy,
             timeout_seconds=settings.http_probe_timeout_seconds,
+        )
+        link_cache = CachedLinkCheck(
+            HttpLinkCheckAdapter(
+                target_policy=target_policy,
+                timeout_seconds=settings.http_probe_timeout_seconds,
+                max_redirects=5,
+            ),
+        )
+        aggregation = FindingAggregationService()
+        narrative = AssistiveNarrativeService()
+        report_renderer = SimpleReportRenderer(
+            affected_url_sample_size=settings.report_affected_url_sample_size,
         )
         coordinator = AgentExecutionCoordinator(
             agents=build_agent_handlers(
@@ -151,6 +171,7 @@ class Container:
                     _FIXTURE_LIGHTHOUSE_METRICS,
                 ),
                 logger=logger,
+                link_cache=link_cache,
             ),
             logger=logger,
             metrics=metrics,
@@ -169,14 +190,20 @@ class Container:
             cost_governor=cost_governor,
             masker=masker,
             logger=logger,
-            max_retries=settings.max_retries_per_operation,
+            retry_policy=RetryPolicy(
+                max_retries=settings.max_retries_per_operation,
+                base_delay_ms=settings.retry_base_delay_ms,
+                max_delay_ms=settings.retry_max_delay_ms,
+                jitter_ratio=settings.retry_jitter_ratio,
+            ),
         )
         publish_run_report = PublishRunReport(
             repository=repository,
             artifact_store=artifact_store,
-            report_renderer=SimpleReportRenderer(),
+            report_renderer=report_renderer,
             logger=logger,
             report_retention_days=settings.report_retention_days,
+            page_analysis_batch_size=settings.page_analysis_batch_size,
         )
         plan_analysis_run = PlanAnalysisRun(
             repository=repository,
@@ -188,19 +215,38 @@ class Container:
             candidate_sanitizer=candidate_sanitizer,
             logger=logger,
             max_discovered_urls=settings.max_discovered_urls,
+            page_analysis_batch_size=settings.page_analysis_batch_size,
+        )
+        process_inspection_batch = ProcessInspectionBatch(
+            repository=repository,
+            browser_evidence_collector=browser_evidence_collector,
+            agent_execution_coordinator=coordinator,
+            finding_aggregation=aggregation,
+            logger=logger,
+            metrics=metrics,
+            run_timeout_seconds=settings.run_timeout_seconds,
+            max_parallel_pages=settings.max_parallel_pages_per_run,
+            capture_screenshots=settings.capture_screenshots,
+            link_cache=link_cache,
         )
         process_analysis_run = ProcessAnalysisRun(
             repository=repository,
             validate_analysis_run=validate_analysis_run,
             plan_analysis_run=plan_analysis_run,
-            browser_evidence_collector=browser_evidence_collector,
-            agent_execution_coordinator=coordinator,
-            finding_aggregation=FindingAggregationService(),
-            assistive_narrative=AssistiveNarrativeService(),
+            process_inspection_batch=process_inspection_batch,
+            aggregate_inspection_batches=AggregateInspectionBatches(
+                artifact_store=artifact_store,
+                finding_aggregation=aggregation,
+                narrative=narrative,
+            ),
             publish_run_report=publish_run_report,
+            artifact_store=artifact_store,
+            report_renderer=report_renderer,
             logger=logger,
             metrics=metrics,
             run_timeout_seconds=settings.run_timeout_seconds,
+            website_run_timeout_seconds=settings.website_run_timeout_seconds,
+            page_analysis_batch_size=settings.page_analysis_batch_size,
         )
         run_scan_worker = RunScanWorker(
             repository=repository,

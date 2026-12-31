@@ -35,18 +35,31 @@ def validate_settings(settings: "Settings") -> None:
         raise ValidationError("MAX_PAGES must be >= 1")
     if settings.page_analysis_batch_size < 1:
         raise ValidationError("PAGE_ANALYSIS_BATCH_SIZE must be >= 1")
-    if settings.max_pages > settings.page_analysis_batch_size:
-        raise ValidationError("MAX_PAGES must be <= PAGE_ANALYSIS_BATCH_SIZE")
+    if settings.max_pages_ceiling < 1:
+        raise ValidationError("MAX_PAGES_CEILING must be >= 1")
+    if settings.max_pages > settings.max_pages_ceiling:
+        raise ValidationError("MAX_PAGES must be <= MAX_PAGES_CEILING")
+    if settings.page_analysis_batch_size > settings.max_pages_ceiling:
+        raise ValidationError("PAGE_ANALYSIS_BATCH_SIZE must be <= MAX_PAGES_CEILING")
+    if settings.max_browser_contexts_per_run < 1:
+        raise ValidationError("MAX_BROWSER_CONTEXTS_PER_RUN must be >= 1")
+    if settings.max_parallel_pages_per_run < 1:
+        raise ValidationError("MAX_PARALLEL_PAGES_PER_RUN must be >= 1")
+    if settings.max_parallel_pages_per_run > settings.max_browser_contexts_per_run:
+        raise ValidationError(
+            "MAX_PARALLEL_PAGES_PER_RUN must be <= MAX_BROWSER_CONTEXTS_PER_RUN",
+        )
     pages_budget = settings.resource_limits.get("pages")
-    if pages_budget is not None and pages_budget < settings.page_analysis_batch_size:
-        raise ValidationError("resource_limits.pages must be >= PAGE_ANALYSIS_BATCH_SIZE")
+    if pages_budget is not None and pages_budget < settings.max_pages_ceiling:
+        raise ValidationError("resource_limits.pages must be >= MAX_PAGES_CEILING")
     screenshot_budget = settings.resource_limits.get("screenshots")
     if (
-        screenshot_budget is not None
-        and screenshot_budget < settings.page_analysis_batch_size
+        settings.capture_screenshots
+        and screenshot_budget is not None
+        and screenshot_budget < settings.max_pages_ceiling
     ):
         raise ValidationError(
-            "resource_limits.screenshots must be >= PAGE_ANALYSIS_BATCH_SIZE",
+            "resource_limits.screenshots must be >= MAX_PAGES_CEILING",
         )
     if settings.max_depth < 0:
         raise ValidationError("MAX_DEPTH must be >= 0")
@@ -54,6 +67,10 @@ def validate_settings(settings: "Settings") -> None:
         raise ValidationError("MAX_DEPTH_CEILING must be >= MAX_DEPTH")
     if settings.run_timeout_seconds < 1:
         raise ValidationError("RUN_TIMEOUT_SECONDS must be >= 1")
+    if settings.website_run_timeout_seconds < settings.run_timeout_seconds:
+        raise ValidationError(
+            "WEBSITE_RUN_TIMEOUT_SECONDS must be >= RUN_TIMEOUT_SECONDS",
+        )
     if settings.max_retries_per_operation < 0:
         raise ValidationError("MAX_RETRIES_PER_OPERATION must be >= 0")
     if settings.retry_base_delay_ms < 1:
@@ -92,6 +109,8 @@ def validate_settings(settings: "Settings") -> None:
         raise ValidationError("REPORT_RETENTION_DAYS must be >= 1")
     if settings.metadata_retention_days < 1:
         raise ValidationError("METADATA_RETENTION_DAYS must be >= 1")
+    if settings.report_affected_url_sample_size < 1:
+        raise ValidationError("REPORT_AFFECTED_URL_SAMPLE_SIZE must be >= 1")
     if not settings.allowed_target_ports or any(
         port < 1 or port > 65535 for port in settings.allowed_target_ports
     ):

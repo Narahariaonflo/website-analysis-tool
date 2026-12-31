@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import traceback
 from datetime import datetime, timezone
 from threading import Event, Thread
-from typing import Optional
+from typing import Mapping, Optional
 
 from application.use_cases.process_analysis_run import ProcessAnalysisRun
 from domain.exceptions.errors import ValidationError
@@ -55,10 +56,23 @@ class RunScanWorker:
             name=f"orca-lease-{run_id}",
         )
         beater.start()
+        context = {"tenant_id": tenant_id, "scan_run_id": run_id, "worker_id": worker_id}
         try:
             self._process.execute(tenant_id, run_id)
+        except BaseException as exc:
+            self._logger.error(
+                "scan_worker.failed",
+                {
+                    **context,
+                    "cause_type": type(exc).__name__,
+                    "cause_message": str(exc),
+                    "traceback": traceback.format_exc(),
+                },
+            )
+            raise
         finally:
             stop.set()
+        self._logger.info("scan_worker.finished", context)
 
     def _heartbeat_until_stop(
         self,
@@ -69,6 +83,8 @@ class RunScanWorker:
     ) -> None:
         """Refresh the lease about twice per lease window until processing ends."""
         interval = max(self._lease_seconds / 2, 1)
+        context = {"tenant_id": tenant_id, "scan_run_id": run_id, "worker_id": worker_id}
+        beats = 0
         while not stop.wait(interval):
             try:
                 self._heartbeat(
@@ -77,8 +93,42 @@ class RunScanWorker:
                     worker_id,
                     datetime.now(timezone.utc),
                 )
-            except ValidationError:
+            except ValidationError as exc:
+                self._log_heartbeat_exit(
+                    "scan_worker.heartbeat_rejected", context, beats, exc, include_trace=False,
+                )
                 return
+            except Exception as exc:
+                self._log_heartbeat_exit(
+                    "scan_worker.heartbeat_failed", context, beats, exc, include_trace=True,
+                )
+                return
+            beats += 1
+            self._logger.info("scan_worker.heartbeat_ok", {**context, "beats": beats})
+        self._logger.info(
+            "scan_worker.heartbeat_exited",
+            {**context, "reason": "stop_requested", "beats": beats},
+        )
+
+    def _log_heartbeat_exit(
+        self,
+        event: str,
+        context: Mapping[str, str],
+        beats: int,
+        exc: BaseException,
+        include_trace: bool,
+    ) -> None:
+        """Record why the heartbeat thread stopped refreshing the lease."""
+        payload = {
+            **context,
+            "beats": beats,
+            "cause_type": type(exc).__name__,
+            "cause_message": str(exc),
+        }
+        if include_trace:
+            payload["traceback"] = traceback.format_exc()
+        log = self._logger.error if include_trace else self._logger.warning
+        log(event, payload)
 
     def _heartbeat(
         self,

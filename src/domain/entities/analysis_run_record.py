@@ -60,26 +60,7 @@ def run_to_record(run: AnalysisRun) -> dict[str, Any]:
             }
             for page in run.pages
         ],
-        "findings": [
-            {
-                "finding_id": finding.finding_id,
-                "category": finding.category,
-                "severity": finding.severity.value,
-                "title": finding.title,
-                "description": finding.description,
-                "fingerprint": finding.fingerprint,
-                "confidence": finding.confidence,
-                "location": finding.location,
-                "evidence": [
-                    {
-                        **evidence.__dict__,
-                        "kind": evidence.kind.value,
-                    }
-                    for evidence in finding.evidence
-                ],
-            }
-            for finding in run.findings
-        ],
+        "findings": [finding_to_record(finding) for finding in run.findings],
         "artifacts": [_artifact_to_record(artifact) for artifact in run.artifacts],
         "summary": run.summary,
         "coverage": run.coverage.__dict__,
@@ -133,26 +114,7 @@ def run_from_record(payload: dict[str, Any]) -> AnalysisRun:
         for page in payload.get("pages", [])
     ]
     run.findings = [
-        Finding(
-            finding_id=finding["finding_id"],
-            category=finding["category"],
-            severity=Severity(finding["severity"]),
-            title=finding["title"],
-            description=finding["description"],
-            fingerprint=finding["fingerprint"],
-            confidence=finding["confidence"],
-            location=str(finding.get("location", "")),
-            evidence=[
-                Evidence(
-                    **{
-                        **evidence,
-                        "kind": EvidenceKind(evidence["kind"]),
-                    },
-                )
-                for evidence in finding["evidence"]
-            ],
-        )
-        for finding in payload.get("findings", [])
+        finding_from_record(finding) for finding in payload.get("findings", [])
     ]
     run.artifacts = [
         _artifact_from_record(artifact) for artifact in payload.get("artifacts", [])
@@ -161,6 +123,50 @@ def run_from_record(payload: dict[str, Any]) -> AnalysisRun:
     run.coverage = CoverageStats(**payload.get("coverage", {}))
     run.failure_reason = payload.get("failure_reason")
     return run
+
+
+def finding_to_record(finding: Finding) -> dict[str, Any]:
+    """Serialize one finding for run or batch artifacts."""
+    return {
+        "finding_id": finding.finding_id,
+        "category": finding.category,
+        "severity": finding.severity.value,
+        "title": finding.title,
+        "description": finding.description,
+        "fingerprint": finding.fingerprint,
+        "confidence": finding.confidence,
+        "location": finding.location,
+        "evidence": [
+            {
+                **evidence.__dict__,
+                "kind": evidence.kind.value,
+            }
+            for evidence in finding.evidence
+        ],
+    }
+
+
+def finding_from_record(finding: dict[str, Any]) -> Finding:
+    """Rebuild one finding from persisted JSON."""
+    return Finding(
+        finding_id=finding["finding_id"],
+        category=finding["category"],
+        severity=Severity(finding["severity"]),
+        title=finding["title"],
+        description=finding["description"],
+        fingerprint=finding["fingerprint"],
+        confidence=finding["confidence"],
+        location=str(finding.get("location", "")),
+        evidence=[
+            Evidence(
+                **{
+                    **evidence,
+                    "kind": EvidenceKind(evidence["kind"]),
+                },
+            )
+            for evidence in finding["evidence"]
+        ],
+    )
 
 
 def _artifact_to_record(artifact: ReportArtifact) -> dict[str, Any]:

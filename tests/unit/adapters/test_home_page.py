@@ -18,6 +18,7 @@ def test_home_page_is_an_inspection_sheet() -> None:
     assert "/ui/home.css" in html
     assert "/ui/home.js" in html
     assert "Inter" not in html
+    assert 'id="coverage"' in html
     assert 'id="output"' not in html
 
 
@@ -33,6 +34,12 @@ def test_home_assets_are_served() -> None:
     assert "font-display" in css.text
     assert script.status_code == 200
     assert "/api/v1/analysis-runs" in script.text
+    assert "Scan coverage" in script.text
     assert "Where to change" in script.text
     assert 'class="where"' in script.text
     assert "data-poll-timeout-seconds" in page.text
+    assert "Timed out waiting for analysis to finish." not in script.text
+    assert "still running past the usual wait" in script.text
+    assert "Overall agents:" in script.text
+    assert "Current batch:" in script.text
+    assert "Site agents:" in script.text

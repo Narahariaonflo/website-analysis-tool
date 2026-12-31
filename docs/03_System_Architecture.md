@@ -6,8 +6,8 @@
 | Product name | AI Website Reliability Engineer (ORCA) |
 | Document type | System Architecture |
 | Version | 0.2 |
-| Status | Approved principles; MVP topology superseded by `04_High_Level_Design.md` v2.0 |
-| Upstream | `01_Product_Requirements.md` v0.2; `02_User_Stories.md` v0.2; `04_High_Level_Design.md` v2.0 (binding) |
+| Status | Approved principles; MVP topology superseded by `04` then `tasks/intended-architecture.md` |
+| Upstream | `01_Product_Requirements.md` v0.2; `02_User_Stories.md` v0.2; `04_High_Level_Design.md` (historical); `tasks/intended-architecture.md` (binding) |
 | Audience | Software, AI, DevOps, QA, Product |
 | Last updated | 2026-08-06 |
 | File | 03_System_Architecture.md |
@@ -18,7 +18,7 @@
 
 This document retains ORCA’s Clean Architecture, ports/adapters, dependency direction, and replaceability principles.
 
-For the focused read-only Website Analysis MVP, `04_High_Level_Design.md` v2.0 is the binding architecture. Its S1–S17 catalog, scope, flow, terminology, and downstream decisions supersede any conflicting container, agent, vision, baseline, VCS, approval, or deployment content here.
+For the focused read-only Website Analysis MVP, `04_High_Level_Design.md` v2.0 is the historical agent catalog. **Binding target architecture:** `tasks/intended-architecture.md`. Doc `04` S1–S17 still describe agents/reports where intended architecture is silent.
 
 ---
 

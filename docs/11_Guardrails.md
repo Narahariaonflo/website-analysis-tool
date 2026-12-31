@@ -9,13 +9,16 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`–`10_Security.md` (Approved) |
 | Downstream | `13_Testing_Strategy.md`, `14_Deployment.md`, `15_Cost_Optimization.md` |
-| Last updated | 2026-08-20 |
+| Last updated | 2026-09-17 |
+| Binding architecture | `tasks/intended-architecture.md` |
 
 ---
 
 ## 1. Purpose
 
 This document defines enforceable safety, reliability, capacity, and cost boundaries. All values are named validated configuration. Business logic consumes typed policies through dependency injection and contains no numeric or string policy literals.
+
+Scan-shape bindings from `tasks/intended-architecture.md`: omitted `max_pages` uses `MAX_PAGES_CEILING` (100); `PAGE_ANALYSIS_BATCH_SIZE` (20) is processing/persistence slice only, never the site cap; `RUN_TIMEOUT_SECONDS` is per inspection batch; `WEBSITE_RUN_TIMEOUT_SECONDS` is the whole site. `robots.txt` and sitemap remain required and are **currently missing** (step 6). Adaptive concurrency is out of scope until step 8 is separately approved.
 
 Guardrails must:
 
@@ -48,8 +51,10 @@ Default increases require Architecture, Security, Product, and Platform approval
 
 | Configuration | Default | Hard ceiling |
 |---|---:|---:|
-| `MAX_PAGES_PER_RUN` | 10 | `PAGE_ANALYSIS_BATCH_SIZE` |
+| `MAX_PAGES_PER_RUN` | 10 | `MAX_PAGES_CEILING` (100) |
+| `MAX_PAGES_CEILING` | 100 | 100 |
 | `PAGE_ANALYSIS_BATCH_SIZE` | 20 | 20 |
+| `MAX_PARALLEL_PAGES_PER_RUN` | 2 | 4 |
 | `MAX_CRAWL_DEPTH` | 2 | 4 |
 | `MAX_DISCOVERED_URLS` | 200 | 1,000 |
 | `NON_DOCUMENT_URL_EXTENSIONS` | css, js, map, woff, woff2, ttf, eot, png, jpg, jpeg, gif, svg, ico, webp, avif, mp4, mp3, pdf, zip, xml, json | named list |
@@ -71,7 +76,7 @@ Rules:
 9. External link validation is enabled by default under Target Policy and HTTP-probe budget; a request may disable it only with an explicit report coverage limitation.
 10. Every candidate and redirect passes Target Policy before network access.
 11. HTTP link discovery during planning honors `MAX_DISCOVERED_URLS`; the frontier must not be unbounded.
-12. When the request omits `max_pages`, the run scans `min(eligible discovered pages, PAGE_ANALYSIS_BATCH_SIZE)`. That value is the only page cap for planning and processing.
+12. When the request omits `max_pages`, the run plans `min(eligible discovered pages, MAX_PAGES_CEILING)`. Inspection processes that queue in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE` (default 20), never as one giant job of 100 pages. Request `max_pages` may not exceed `MAX_PAGES_CEILING`.
 13. Malformed hrefs and non-document candidates (configured extensions such as CSS/fonts/scripts, or query names such as `ical`) are skipped with `analysis_run.candidate_skipped`. They do not consume page budget, are not HTML-fetched during planning, and do not fail the run. Target Policy still runs before any remaining GET. The submitted seed URL is not dropped by extension/query rules.
 
 Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run payload unreadable`) without aborting the poll loop; the next queued run is claimed. ISO timestamps with 1–6 fractional-second digits are accepted.
@@ -82,7 +87,8 @@ Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run 
 
 | Configuration | Default |
 |---|---:|
-| `RUN_TIMEOUT_SECONDS` | 900 |
+| `RUN_TIMEOUT_SECONDS` | 900 (per inspection batch) |
+| `WEBSITE_RUN_TIMEOUT_SECONDS` | 3600 (whole site: plan + all batches + final aggregation) |
 | `QUEUE_WAIT_TIMEOUT_SECONDS` | 120 |
 | `PAGE_NAVIGATION_TIMEOUT_SECONDS` | 30 |
 | `HTTP_PROBE_TIMEOUT_SECONDS` | 10 |
@@ -96,9 +102,9 @@ Dispatcher claim: one unreadable persisted run payload is marked `FAILED` (`run 
 1. Deadlines use a monotonic clock.
 2. Child deadline never exceeds the run deadline; Lighthouse uses its dedicated 120-second task class rather than the standard-agent timeout.
 3. Timeout cancels affected work and releases leases/reservations in `finally` paths.
-4. Run timeout stops scheduling and aggregates usable completed results (`PARTIAL` with limitation `RUN_TIMEOUT` when any evidence exists; otherwise `FAILED` with code `RUN_TIMEOUT`).
+4. Per-batch `RUN_TIMEOUT` stops that batch and persists completed pages in it (`PARTIAL`/`RUN_TIMEOUT` when any site evidence exists; `FAILED` if none). `WEBSITE_RUN_TIMEOUT` stops scheduling **new** batches and finalizes from completed batches (`WEBSITE_RUN_TIMEOUT` limitation).
 5. Security validation and report integrity timeout fail closed.
-6. Operator UI poll deadline is at least `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS`. `QUEUE_WAIT_TIMEOUT_SECONDS` is not the analysis deadline.
+6. Operator UI polls until a terminal state. `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS` is a status-copy threshold, not a client abort. `QUEUE_WAIT_TIMEOUT_SECONDS` is not an analysis deadline.
 7. A claimed lease is heartbeated for the full processing lifetime at about half `lease_seconds`. Default `lease_seconds` is 300. The dispatcher must not block the poll loop on one in-process scan.
 
 ---
@@ -143,18 +149,22 @@ Global limits are validated deployment configuration; proposed `14_Deployment.md
 
 Queues are bounded and tenant-fair. No unbounded task creation is allowed. A run acquires capacity immediately before work and releases it on every terminal path. Browser and Lighthouse capacity take priority over optional PSI/AI work. `MAX_DISCOVERY_FETCHES_IN_FLIGHT` bounds HTML GETs during planning only; it is not `MAX_HTTP_PROBES_IN_FLIGHT_PER_RUN` (broken-link probes).
 
+Live agent-task progress is stored in `run.summary.agent_task_progress` through `save_run` payload/version updates only. Heartbeats must keep using lease-column UPDATE without incrementing `version`. Status must not derive `agent_tasks_completed` as `pages_scanned × enabled_agents`.
+
+Browser capture failures must log Playwright exception type, message, traceback, stage, attempt, active capture count, configured concurrency, and browser connected state. They must not be reduced to the machine code `BROWSER_CAPTURE_FAILED` alone. `PlaywrightBrowserAdapter` is process-scoped; its asyncio lock and Chromium session must be rebound to the running event loop because local/API `asyncio.run` per scan creates a new loop. `MAX_PARALLEL_PAGES_PER_RUN` remains 2 until that capture path is healthy.
+
 ---
 
 ## 7. Per-run cost and resource budgets
 
 | Configuration | Default hard limit |
 |---|---:|
-| `MAX_PAGES_PER_RUN` | 20 |
-| `MAX_BROWSER_MINUTES_PER_RUN` | 20 |
+| `MAX_PAGES_PER_RUN` | 100 |
+| `MAX_BROWSER_MINUTES_PER_RUN` | 60 |
 | `MAX_LIGHTHOUSE_CALLS_PER_RUN` | 10 |
 | `MAX_PSI_CALLS_PER_RUN` | 10 |
-| `MAX_HTTP_PROBES_PER_RUN` | 250 |
-| `MAX_SCREENSHOTS_PER_RUN` | 20 |
+| `MAX_HTTP_PROBES_PER_RUN` | 800 |
+| `MAX_SCREENSHOTS_PER_RUN` | 100 |
 | `MAX_LLM_CALLS_PER_RUN` | 10 |
 | `MAX_LLM_TOKENS_PER_RUN` | 50,000 |
 | `MAX_ARTIFACT_BYTES_PER_RUN` | 104,857,600 |
@@ -180,9 +190,11 @@ The Cost Governor uses atomic reserve → consume/reconcile → release operatio
 | `MAX_DOM_SNAPSHOT_BYTES` | 2,097,152 |
 | `MAX_TOOL_OUTPUT_BYTES` | 10,485,760 |
 | `MAX_SCREENSHOT_BYTES` | 2,097,152 |
+| `CAPTURE_SCREENSHOTS` | true (viewport PNG evidence; agents and the operator HTML report do not require it) |
 | `MAX_CONSOLE_EVENTS_PER_PAGE` | 500 |
 | `MAX_NETWORK_EVENTS_PER_PAGE` | 1,000 |
 | `MAX_EVIDENCE_SUMMARY_CHARS` | 2,000 |
+| `REPORT_AFFECTED_URL_SAMPLE_SIZE` | 5 (human report samples; full URLs stay on findings and JSON preview) |
 
 Oversized streams are terminated without full buffering. Truncation is explicit in evidence metadata and reports. A finding cannot cite discarded content. Screenshots are captured per planned page until `MAX_SCREENSHOTS_PER_RUN`, which is at least `PAGE_ANALYSIS_BATCH_SIZE`. Exhaustion records `SCREENSHOT_BUDGET_EXHAUSTED` and continues the run; it is not a failure.
 

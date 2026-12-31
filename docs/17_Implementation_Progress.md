@@ -1,4 +1,4 @@
-# Implementation Progress
+﻿# Implementation Progress
 
 ## AI Website Health Orchestrator Agent (ORCA)
 
@@ -12,7 +12,8 @@
 | Status | Active |
 | Upstream | `12_Implementation_Plan.md`, `16_Engineering_Backlog.md` |
 | Audience | Product, Engineering, QA |
-| Last updated | 2026-08-19 |
+| Last updated | 2026-12-16 |
+| Binding architecture | `tasks/intended-architecture.md` |
 | File | `17_Implementation_Progress.md` |
 
 
@@ -20,16 +21,25 @@
 
 ## 1. Snapshot
 
-ORCA’s **documentation set is complete and approved**. The **local MVP vertical slice is largely implemented**: submit URL → validate → crawl → collect evidence → run specialised agents → aggregate → publish HTML/Markdown reports via API and a minimal UI.
+Binding architecture: `tasks/intended-architecture.md` (Approved 2026-09-17). Historical HLD does not override decisions changed there.
 
-**Overall status:** functional local MVP exit (M21/WP6) is in place with fixture-site acceptance; production hardening and real tool adapters (axe-core, Lighthouse CLI, LLM provider) remain open.
+**Do not treat Tools/DB as complete.** Gap matrix: `tasks/implementation-gap-matrix.md`.
+
+Delivery sequence: (1) lock architecture — done (2) docs (3) gap matrix (4) report layer (5) browser/runtime (6) real tools (7) DOC-08 (8) adaptive concurrency later.
 
 | Area | Status |
 |---|---|
-| Documentation (`00`–`16`) | Complete / Approved |
-| Local MVP pipeline (WP0–WP5 / M1–M20) | Largely done |
-| Hardening & MVP exit checklist (WP6 / M21) | Done for functional MVP (fixture axe/Lighthouse/LLM gaps recorded) |
-| Production readiness (WP7 / M22–M24) | M22–M23 done; M24 cost/release validation open |
+| Target architecture | Locked |
+| Numbered docs vs intended architecture | Aligning (this update) |
+| Local/Docker pipeline | Runnable: plan → 20-page batches → eight agents → HTML/MD |
+| Lighthouse | Fixture/incomplete — step 6 |
+| axe | Fixture/incomplete — step 6 |
+| LLM | Unwired — step 6 |
+| robots.txt / sitemap | Missing — step 6 |
+| DOC-08 schema | Not implemented (JSON blob) — step 7 |
+| Report layer vs intended | Step 4 implemented — `tasks/report-layer-implementation-plan.md` |
+| Browser lifecycle vs intended | Step 5 **complete**: verified at source, test (294 passed, 3 live skips; 9 acceptance) and Docker runtime (2026-12-16, image `a1311dfcd47e`) — see "Step 5 Docker runtime verification (2026-12-16)" below. |
+| Adaptive concurrency | Out of scope until step 8 |
 
 ---
 
@@ -142,7 +152,7 @@ All planned product/engineering docs are written and approved:
 | SEO | `SeoAgentService` | Deterministic HTML/metadata analysis |
 | HTML | `HtmlDocumentAgentService` | `RegexHtmlAnalysisAdapter` |
 | Console | `ConsoleAgentService` | Uses captured browser evidence |
-| Broken Link | `BrokenLinkAgentService` | `HttpLinkCheckAdapter` |
+| Broken Link | `BrokenLinkAgentService` | `HttpLinkCheckAdapter` (HEAD then GET when HEAD is non-success; 404/410 confirmed broken only on final response) |
 | Accessibility | `AccessibilityAgentService` | **Fixture axe adapter** (deterministic subset, not full axe-core) |
 | Performance | `PerformanceAgentService` | **Mapping Lighthouse adapter** (fixture metrics; not real Lighthouse CLI) |
 | Latency | `LatencyAgentService` | `SimpleHeaderProbeAdapter` + config thresholds |
@@ -221,6 +231,20 @@ Unit, architecture, and integration tests cover domain rules, policy/governor, c
 
 ---
 
+### Step 5 Docker runtime verification (2026-12-16)
+
+Status levels (kept separate): **source** verified; **tests** verified (306 collected: 294 passed, 3 live-network skips, 9 acceptance passed); **Docker image** `ai-website-reliability-engineer-dispatcher:latest` = `a1311dfcd47e` (pre-fix `b8f90de18b13`, intermediate `cc2ccde5cd7e`); **Docker runtime** verified. Target `https://travismathew.com/`, `max_pages=25`, `max_depth=1`; actual batches observed: 2 (20 + 5 pages). Monitoring: `/proc` probe via `docker exec` (Python RSS, Chromium process count and RSS, main PIDs, node drivers) every 5 s.
+
+- **Defect A (fixed):** adapter state was process-global and reset whenever the event loop changed, so concurrent run threads orphaned each other's Chromium. Pre-fix: 2 active runs left 14 Chromium main PIDs, 14 drivers, ~6.7 GB RSS, 1,023 container PIDs (stopped manually). After the per-run `RunSlot`/`RunSlotRegistry` fix, 2 concurrent runs used exactly 2 main PIDs (stable across 2 and 5 batches), peak 2 drivers / 17 processes / 3.18 GB; 0 afterwards.
+- **Defect B (fixed):** after a lease reclaim a second worker ran the same `run_id` in the same process (`399d89bd`: 5 distinct main PIDs, 4 Chromium + 4 drivers / 23 processes / ~1.8 GB left alive after the run). Cause: slots keyed by `run_id` alone were replaced and closed cross-thread. Fix: slots keyed by `(run_id, event loop)`; each worker closes only its own slot; stale-slot replacement and `close_skipped_foreign_loop` removed; `browser_session.abandoned_loop_slot` warning (and prune) for a slot whose loop closed without `close_run`. Regression tests (`tests/unit/adapters/test_playwright_concurrent_runs.py`, 8 tests, failed before the fix with 5 launches for 2 workers): same-`run_id` workers on separate loops, interrupted worker, disconnect restarts only the affected worker once, per-worker context cap, abandoned-slot warning, close of unknown run, single-loop reuse.
+- **Added logging (no behaviour change):** `scan_worker.heartbeat_ok`, `scan_worker.heartbeat_exited` (reason, beats), `scan_worker.heartbeat_rejected` / `scan_worker.heartbeat_failed` (cause, traceback), `scan_worker.finished` / `scan_worker.failed`; `analysis_run.batch_started` / `batch_finished` / `batch_interrupted` (duration, pages, state).
+- **Orphan cleanup:** the planned dispatcher recreate removed the leftover 23 processes (4 Chromium mains, 4 drivers); probe afterwards `0,0,none,0`.
+- **Sequential run 1** `7ba90902`: COMPLETED, 2/2 batches (240 s + 34 s), 25/25 pages. Single Chromium main PID (100) across both batches; peak 9 Chromium processes, 1,614,356 KB Chromium RSS, 1 driver; Python RSS 42,588 KB baseline to 127,716 KB after; 0 Chromium and 0 drivers immediately after and after 60 s.
+- **Sequential run 2** `7b364aff`: COMPLETED, 2/2 batches (92 s + 27 s), 25/25 pages. Single Chromium main PID (2210) across both batches (new PID vs run 1, no stale process); peak 10 Chromium processes, 1,413,624 KB Chromium RSS, 1 driver; Python RSS 158,696 KB after (+31 MB over run 1); 0 Chromium and 0 drivers immediately after and after 60 s. Container: 5 PIDs, 149 MiB at the end. Each run claimed once (`dispatch.claimed` x1 per run), no abandoned-slot or foreign-loop warnings.
+- **Limits of this evidence:** context-cap enforcement and `close_browser` call count rest on unit tests, not process monitoring. The destructive kill/restart test was not run (out of scope). The one-off 14-minute first-page stall in `399d89bd` has **no proven cause** and did not recur; the new heartbeat/batch logs exist to diagnose it. Duplicate-run prevention and lease semantics were deliberately not changed, so a duplicated run can still occur but each worker now cleans up its own Chromium. Python RSS grew ~85 MB over two runs and was not tracked beyond that. Raw data in gitignored `.tmp/step5/`.
+
+Next delivery step is **6 — real tools** (separate approved items). Do not start step 6 without explicit approval.
+
 ## 7. Remaining work (next)
 
 ### Recorded local/MVP tool gaps (intentional)
@@ -240,7 +264,7 @@ These adapters are deterministic stand-ins for local/test. They satisfy M21 fixt
 
 M23 delivered: PostgreSQL durable queue with `FOR UPDATE SKIP LOCKED` / SQLite `BEGIN IMMEDIATE` leases, heartbeat/reclaim, global admission, resume-safe processing, `/health/live` `/health/ready` `/metrics`, retention cleanup, explicit migrate/dispatcher/worker/retention commands, and non-root Kubernetes manifests with default-deny plus public-only worker egress exceptions. Local/test APIs still process inline; docker/staging/production APIs enqueue only.
 
-Operational scan UX (post-M23): omitted `max_pages` uses `min(eligible, PAGE_ANALYSIS_BATCH_SIZE)` (default 20); UI poll matches run timeout; `ProcessAnalysisRun` enforces `RUN_TIMEOUT` during evidence and agents then publishes; planning discovery is capped; docker dispatcher launches workers without blocking the poll loop and heartbeats the lease; screenshot budget matches the page batch size and never fails the run; finding preview includes collapsed location (URL + element hint). One Chromium is reused per run.
+Operational scan UX: omitted `max_pages` plans `min(eligible, MAX_PAGES_CEILING)` (default 100). Inspection runs in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE` (20) with up to `MAX_PARALLEL_PAGES_PER_RUN` (2) isolated page captures. `RUN_TIMEOUT_SECONDS` is per batch; `WEBSITE_RUN_TIMEOUT_SECONDS` covers the whole site. UI polls until a terminal state (the usual wait is status copy, not a client abort). Resume skips completed batches. Screenshot capture is configurable (`CAPTURE_SCREENSHOTS`); budget exhaustion never fails the run. Finding preview includes collapsed location (URL + element hint) and scope. Chromium is one process per run: new isolated context per page, `MAX_BROWSER_CONTEXTS_PER_RUN` enforced, closed at run end (fatal death restarts once). Capture retries use `RetryPolicy` backoff/jitter via `retry_async_operation`.
 
 M22 delivered: explicit forward-only Postgres migrations with advisory lock (not auto-run at startup), `app.tenant_id` RLS session context, optimistic run versions, tenant-scoped object keys (`tenant_id/run_id/{uuid}.md|.html`), private S3 puts, SHA-256 verify-on-read, overwrite rejection, and checksum-mismatch reconciliation. Download `Content-Disposition` reconstructs a human-readable `website-health-report_{host}_{timestamp}` name so storage keys stay short on Windows.
 
@@ -259,10 +283,12 @@ M22 delivered: explicit forward-only Postgres migrations with advisory lock (not
 
 ## 9. How to read this against source docs
 
+- **Binding architecture:** `tasks/intended-architecture.md`
+- **Gap matrix:** `tasks/implementation-gap-matrix.md`
 - **Product “why”:** `01_Product_Requirements.md`
-- **MVP scope (binding):** `04_High_Level_Design.md`
-- **Phased delivery plan:** `12_Implementation_Plan.md`
+- **Historical MVP HLD:** `04_High_Level_Design.md` (does not override intended architecture on changed decisions)
+- **Phased delivery plan (historical WP):** `12_Implementation_Plan.md`
 - **Testable milestone checklist:** `16_Engineering_Backlog.md`
-- **This file:** living progress snapshot of plan vs code as of 2026-08-19
+- **This file:** living progress snapshot
 
-When implementation and docs diverge, **documentation wins** and code is corrected (`16_Engineering_Backlog.md` §9).
+When implementation and **binding** architecture diverge, the intended-architecture file wins and code is corrected after an approved work item for that delivery step.

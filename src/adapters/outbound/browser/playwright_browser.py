@@ -2,19 +2,37 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+import time
+import traceback
+from typing import Any, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin
 from uuid import uuid4
 
+from adapters.outbound.browser.playwright_session import (
+    RunSlot,
+    RunSlotRegistry,
+    browser_connected,
+    context_state,
+    stop_session,
+)
 from ports.outbound.artifact_store import ArtifactStorePort
 from ports.outbound.browser import BrowserPort
 from ports.outbound.errors import OutboundOperationError
+from ports.outbound.logger import StructuredLoggerPort
 from ports.outbound.results import BrowserCaptureRequest, BrowserEvidenceResult
 
 
 _HREF_PATTERN = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+
+
+class _NullLogger:
+    """No-op logger when tests omit StructuredLoggerPort."""
+
+    def debug(self, event: str, context=None) -> None:
+        return None
+
+    info = warning = error = debug
 
 
 class PlaywrightBrowserAdapter(BrowserPort):
@@ -26,29 +44,43 @@ class PlaywrightBrowserAdapter(BrowserPort):
         navigation_timeout_ms: int,
         max_dom_chars: int,
         launch_args: Sequence[str] = (),
+        logger: Optional[StructuredLoggerPort] = None,
+        configured_concurrency: int = 2,
+        max_browser_contexts: int = 2,
     ) -> None:
         """Store artifact persistence, capture bounds, and Chromium launch args."""
         self._artifact_store = artifact_store
         self._navigation_timeout_ms = navigation_timeout_ms
         self._max_dom_chars = max_dom_chars
         self._launch_args: Tuple[str, ...] = tuple(launch_args)
-        self._lock: Optional[asyncio.Lock] = None
-        self._sessions: Dict[str, Tuple[Any, Any]] = {}
+        self._logger: StructuredLoggerPort = logger or _NullLogger()
+        self._configured_concurrency = max(1, int(configured_concurrency))
+        self._max_browser_contexts = max(1, int(max_browser_contexts))
+        self._slots = RunSlotRegistry(self._max_browser_contexts, self._logger)
 
     async def capture_page(
         self,
         request: BrowserCaptureRequest,
     ) -> BrowserEvidenceResult:
         """Navigate once and return bounded immutable page evidence."""
+        started = time.perf_counter()
+        slot = self._slots.acquire(request.run_id)
+        await slot.context_limiter.acquire()
+        slot.active_captures += 1
+        stage = "session"
+        context = None
+        page = None
+        browser = None
         console_events: List[str] = []
         network_events: List[str] = []
-        context = None
         try:
-            _playwright, browser = await self._session(request.run_id)
+            _playwright, browser = await self._session(slot)
+            stage = "new_context"
             context = await browser.new_context(
                 viewport={"width": 1280, "height": 720},
                 is_mobile=request.device_profile.value == "mobile",
             )
+            stage = "new_page"
             page = await context.new_page()
             page.on(
                 "console",
@@ -62,19 +94,31 @@ class PlaywrightBrowserAdapter(BrowserPort):
                     f"failed:{failed.url}:{failed.failure}",
                 ),
             )
+            stage = "goto"
             response = await page.goto(
                 request.page_url,
                 wait_until="domcontentloaded",
                 timeout=self._navigation_timeout_ms,
             )
             if response is None:
-                raise OutboundOperationError("NAVIGATION_FAILED", True)
+                raise self._wrap(
+                    OutboundOperationError("NAVIGATION_FAILED", True),
+                    request,
+                    stage,
+                    started,
+                    None,
+                    browser,
+                    context,
+                )
+            stage = "content"
             html = await page.content()
             truncated = len(html) > self._max_dom_chars
             dom_summary = html[: self._max_dom_chars]
             screenshot_ref: Optional[str] = None
             if request.capture_screenshot:
+                stage = "screenshot"
                 image = await page.screenshot(full_page=False)
+                stage = "persist"
                 screenshot_ref = self._artifact_store.save_bytes(
                     (
                         f"{request.tenant_id}/{request.run_id}/"
@@ -96,48 +140,127 @@ class PlaywrightBrowserAdapter(BrowserPort):
                 screenshot_ref=screenshot_ref,
                 truncated=truncated,
             )
-        except OutboundOperationError:
+        except OutboundOperationError as exc:
+            if exc.stage is None:
+                wrapped = self._wrap(exc, request, stage, started, None, browser, context)
+                self._log_failure(request, wrapped)
+                raise wrapped from exc
+            self._log_failure(request, exc)
             raise
         except Exception as exc:
-            raise OutboundOperationError("BROWSER_CAPTURE_FAILED", True) from exc
+            wrapped = self._wrap(
+                OutboundOperationError("BROWSER_CAPTURE_FAILED", True),
+                request,
+                stage,
+                started,
+                exc,
+                browser,
+                context,
+            )
+            self._log_failure(request, wrapped)
+            raise wrapped from exc
         finally:
+            slot.active_captures = max(0, slot.active_captures - 1)
             if context is not None:
-                await context.close()
+                try:
+                    await context.close()
+                except Exception as close_exc:
+                    self._logger.error(
+                        "browser_capture.context_close_failed",
+                        {
+                            "scan_run_id": request.run_id,
+                            "page_url": request.page_url,
+                            "cause_type": type(close_exc).__name__,
+                            "cause_message": str(close_exc),
+                            "traceback": traceback.format_exc(),
+                            "stage": "context_close",
+                        },
+                    )
+            slot.context_limiter.release()
 
     async def close_run(self, run_id: str) -> None:
-        """Close the Chromium session owned by this run."""
-        lock = await self._session_lock()
-        async with lock:
-            session = self._sessions.pop(run_id, None)
-        if session is None:
+        """Close only the Chromium owned by this worker's loop; other workers are untouched."""
+        slot = self._slots.release(run_id)
+        if slot is None:
             return
-        playwright, browser = session
-        await browser.close()
-        await playwright.stop()
+        async with slot.lock:
+            session, slot.session = slot.session, None
+        if session is not None:
+            await stop_session(session, self._logger)
 
-    async def _session_lock(self) -> asyncio.Lock:
-        """Create the session lock on the running event loop."""
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        return self._lock
-
-    async def _session(self, run_id: str) -> Tuple[Any, Any]:
-        """Return a per-run Playwright Chromium, launching once."""
-        lock = await self._session_lock()
-        async with lock:
-            existing = self._sessions.get(run_id)
-            if existing is not None:
+    async def _session(self, slot: RunSlot) -> Tuple[Any, Any]:
+        """Return this run's Chromium, launching or restarting it at most once."""
+        async with slot.lock:
+            existing = slot.session
+            if existing is not None and browser_connected(existing[1]) is not False:
                 return existing
-            session = await self._launch_session()
-            self._sessions[run_id] = session
-            return session
+            if existing is not None:
+                await stop_session(existing, self._logger)
+                slot.session = None
+                if slot.restarts >= 1:
+                    raise OutboundOperationError(
+                        "BROWSER_DISCONNECTED",
+                        True,
+                        stage="session",
+                    )
+                slot.restarts = 1
+            slot.session = await self._launch_session()
+            return slot.session
+
+    def _wrap(
+        self,
+        error: OutboundOperationError,
+        request: BrowserCaptureRequest,
+        stage: str,
+        started: float,
+        cause: Optional[BaseException],
+        browser: Any,
+        context: Any,
+    ) -> OutboundOperationError:
+        """Attach capture diagnostics without dropping the provider exception."""
+        cause_type = type(cause).__name__ if cause is not None else error.cause_type
+        cause_message = str(cause) if cause is not None else error.cause_message
+        return OutboundOperationError(
+            error.code,
+            error.retryable,
+            cause_type=cause_type,
+            cause_message=cause_message,
+            stage=stage,
+            attempt=request.attempt,
+            traceback_text=traceback.format_exc() if cause is not None else error.traceback_text,
+            browser_connected=browser_connected(browser),
+            context_state=context_state(context),
+            elapsed_ms=(time.perf_counter() - started) * 1000,
+            active_captures=self._slots.active_captures(request.run_id),
+            configured_concurrency=self._configured_concurrency,
+        )
+
+    def _log_failure(
+        self,
+        request: BrowserCaptureRequest,
+        error: OutboundOperationError,
+    ) -> None:
+        """Emit the full capture failure, not only the machine code."""
+        payload = {
+            "tenant_id": request.tenant_id,
+            "scan_run_id": request.run_id,
+            "page_url": request.page_url,
+            **dict(error.to_log_context()),
+        }
+        self._logger.error("browser_capture.failed", payload)
 
     async def _launch_session(self) -> Tuple[Any, Any]:
         """Start Playwright and launch Chromium."""
         try:
             from playwright.async_api import async_playwright
         except ImportError as exc:
-            raise OutboundOperationError("PLAYWRIGHT_UNAVAILABLE", False) from exc
+            raise OutboundOperationError(
+                "PLAYWRIGHT_UNAVAILABLE",
+                False,
+                cause_type=type(exc).__name__,
+                cause_message=str(exc),
+                stage="session",
+            ) from exc
         playwright = await async_playwright().start()
         browser = await playwright.chromium.launch(
             headless=True,

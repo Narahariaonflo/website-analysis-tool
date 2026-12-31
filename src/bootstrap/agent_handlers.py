@@ -16,7 +16,6 @@ from application.agent_services.security_agent import SecurityAgentService
 from application.agent_services.seo_agent import SeoAgentService
 from application.policy_services.target_policy import TargetPolicyService
 from application.security.sensitive_data_masker import SensitiveDataMasker
-from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
 from adapters.outbound.network.simple_header_probe import SimpleHeaderProbeAdapter
 from config.settings import Settings
 from domain.value_objects.enums import AgentKind
@@ -31,6 +30,7 @@ def build_agent_handlers(
     settings: Settings,
     lighthouse: LighthousePort,
     logger: StructuredLoggerPort,
+    link_cache: CachedLinkCheck,
 ) -> dict:
     """Compose specialised agent handlers."""
     secret_scan = RegexSecretScanAdapter(
@@ -42,13 +42,7 @@ def build_agent_handlers(
         AgentKind.HTML: HtmlDocumentAgentService(RegexHtmlAnalysisAdapter()).execute,
         AgentKind.CONSOLE: ConsoleAgentService().execute,
         AgentKind.BROKEN_LINK: BrokenLinkAgentService(
-            CachedLinkCheck(
-                HttpLinkCheckAdapter(
-                    target_policy=target_policy,
-                    timeout_seconds=settings.http_probe_timeout_seconds,
-                    max_redirects=5,
-                ),
-            ),
+            link_cache,
             logger=logger,
         ).execute,
         AgentKind.ACCESSIBILITY: AccessibilityAgentService(

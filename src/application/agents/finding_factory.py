@@ -20,6 +20,7 @@ def make_finding(
     kind: EvidenceKind,
     signal: str,
     rule_id: str = "",
+    locator: str = "",
     artifact_ref: Optional[str] = None,
     confidence: float = 1.0,
     location: str = "",
@@ -33,7 +34,7 @@ def make_finding(
         artifact_ref=artifact_ref,
     )
     fingerprint = "|".join(
-        part for part in (category, signal, rule_id) if part
+        part for part in (category, locator, signal, rule_id) if part
     )
     return Finding(
         finding_id=str(uuid4()),

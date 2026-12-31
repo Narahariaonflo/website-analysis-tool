@@ -32,6 +32,16 @@ class RunProgress:
     agent_tasks_planned: int
     agent_tasks_completed: int
     findings_count: int
+    current_batch: int = 0
+    batches_completed: int = 0
+    batches_total: int = 0
+    aggregation_phase: str = "idle"
+    agent_tasks_failed: int = 0
+    agent_tasks_skipped: int = 0
+    current_batch_agent_tasks_planned: int = 0
+    current_batch_agent_tasks_completed: int = 0
+    current_batch_agent_tasks_failed: int = 0
+    current_batch_agent_tasks_skipped: int = 0
 
 
 @dataclass(frozen=True)
@@ -41,6 +51,7 @@ class RunCoverage:
     pages_discovered: int
     pages_eligible: int
     pages_scanned: int
+    pages_failed: int = 0
 
 
 @dataclass(frozen=True)

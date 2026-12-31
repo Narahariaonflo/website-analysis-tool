@@ -12,7 +12,7 @@ from ports.outbound.results import LinkCheckResult
 
 
 class HttpLinkCheckAdapter(LinkCheckPort):
-    """Probe approved links with bounded redirects."""
+    """Probe approved links with bounded redirects and GET confirmation."""
 
     def __init__(
         self,
@@ -28,7 +28,7 @@ class HttpLinkCheckAdapter(LinkCheckPort):
         self._opener = opener
 
     def check(self, source_url: str, target_url: str) -> LinkCheckResult:
-        """Return status and redirect evidence for one target URL."""
+        """Return the final status after redirects; GET overrides a misleading HEAD."""
         decision = self._target_policy.evaluate(target_url)
         if not decision.allowed:
             return LinkCheckResult(
@@ -36,36 +36,66 @@ class HttpLinkCheckAdapter(LinkCheckPort):
                 target_url=target_url,
                 status_code=0,
                 redirect_chain=(),
+                error_kind="policy_denied",
+                probe_method="NONE",
             )
+        head = self._probe(source_url, target_url, "HEAD")
+        if not _needs_get_confirmation(head):
+            return head
+        get = self._probe(source_url, target_url, "GET")
+        if _is_success(get.status_code):
+            return get
+        if head.status_code in {404, 410} and get.status_code == 0:
+            return get
+        if get.status_code != 0:
+            return get
+        return head
+
+    def _probe(
+        self,
+        source_url: str,
+        target_url: str,
+        method: str,
+    ) -> LinkCheckResult:
+        """Follow redirects for one HTTP method and return the last status."""
         chain: List[str] = [target_url]
         current = target_url
         for _ in range(self._max_redirects + 1):
             request = Request(
                 current,
-                method="HEAD",
+                method=method,
                 headers={"User-Agent": "orca-link-check/1.0"},
             )
             try:
                 with self._opener(request, timeout=self._timeout_seconds) as response:
-                    status = getattr(response, "status", 200)
-                    headers = getattr(response, "headers", {})
-                    location = headers.get("Location") if headers else None
-                    if location and 300 <= int(status) < 400:
+                    status = int(getattr(response, "status", 200))
+                    headers = getattr(response, "headers", {}) or {}
+                    location = headers.get("Location")
+                    if location and 300 <= status < 400:
                         current = location
                         chain.append(current)
                         continue
                     return LinkCheckResult(
                         source_url=source_url,
                         target_url=target_url,
-                        status_code=int(status),
+                        status_code=status,
                         redirect_chain=tuple(chain),
+                        probe_method=method,
                     )
             except HTTPError as exc:
+                status = int(exc.code)
+                headers = getattr(exc, "headers", None) or {}
+                location = headers.get("Location") if hasattr(headers, "get") else None
+                if location and 300 <= status < 400:
+                    current = location
+                    chain.append(current)
+                    continue
                 return LinkCheckResult(
                     source_url=source_url,
                     target_url=target_url,
-                    status_code=int(exc.code),
+                    status_code=status,
                     redirect_chain=tuple(chain),
+                    probe_method=method,
                 )
             except (URLError, TimeoutError, OSError, ValueError):
                 return LinkCheckResult(
@@ -73,10 +103,26 @@ class HttpLinkCheckAdapter(LinkCheckPort):
                     target_url=target_url,
                     status_code=0,
                     redirect_chain=tuple(chain),
+                    error_kind="network_failure",
+                    probe_method=method,
                 )
         return LinkCheckResult(
             source_url=source_url,
             target_url=target_url,
             status_code=0,
             redirect_chain=tuple(chain),
+            error_kind="network_failure",
+            probe_method=method,
         )
+
+
+def _is_success(status_code: int) -> bool:
+    """Return whether the final HTTP status is a successful document response."""
+    return 200 <= status_code < 400
+
+
+def _needs_get_confirmation(result: LinkCheckResult) -> bool:
+    """GET when HEAD is not a successful final response (including 404/405)."""
+    if result.error_kind == "policy_denied":
+        return False
+    return not _is_success(result.status_code)

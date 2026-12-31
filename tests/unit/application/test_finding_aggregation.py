@@ -83,6 +83,63 @@ def test_aggregation_dedupes_and_ranks_by_severity() -> None:
     assert len(aggregated.findings) == 2
 
 
+def test_aggregation_keeps_distinct_evidence_on_same_page() -> None:
+    """A second target on the same source page must not be dropped."""
+    first = make_finding(
+        category="broken_link",
+        severity=Severity.HIGH,
+        title="Broken link detected",
+        description="gone",
+        page_url="https://example.com/",
+        summary="source=https://example.com/ target=https://example.com/a status=404",
+        kind=EvidenceKind.RESPONSE,
+        signal="broken",
+        locator="https://example.com/a",
+    )
+    second = make_finding(
+        category="broken_link",
+        severity=Severity.HIGH,
+        title="Broken link detected",
+        description="gone",
+        page_url="https://example.com/",
+        summary="source=https://example.com/ target=https://example.com/b status=404",
+        kind=EvidenceKind.RESPONSE,
+        signal="broken",
+        locator="https://example.com/a",
+    )
+    aggregated = FindingAggregationService().aggregate((_result(first, second),))
+    assert len(aggregated.findings) == 1
+    assert len(aggregated.findings[0].evidence) == 2
+
+
+def test_aggregation_keeps_distinct_target_fingerprints() -> None:
+    """Different normalized targets must not collapse into one finding."""
+    first = make_finding(
+        category="broken_link",
+        severity=Severity.HIGH,
+        title="Broken link detected",
+        description="gone",
+        page_url="https://example.com/",
+        summary="source=https://example.com/ target=https://example.com/a status=404",
+        kind=EvidenceKind.RESPONSE,
+        signal="broken",
+        locator="https://example.com/a",
+    )
+    second = make_finding(
+        category="broken_link",
+        severity=Severity.HIGH,
+        title="Broken link detected",
+        description="gone",
+        page_url="https://example.com/",
+        summary="source=https://example.com/ target=https://example.com/b status=404",
+        kind=EvidenceKind.RESPONSE,
+        signal="broken",
+        locator="https://example.com/b",
+    )
+    aggregated = FindingAggregationService().aggregate((_result(first), _result(second)))
+    assert len(aggregated.findings) == 2
+
+
 def test_aggregation_merges_affected_urls_for_same_fingerprint() -> None:
     """Equivalent findings across pages keep one record and all URLs."""
     first = make_finding(

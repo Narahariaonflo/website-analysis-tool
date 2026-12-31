@@ -32,9 +32,14 @@ class Settings:
     s3_region: str
     max_pages: int
     page_analysis_batch_size: int
+    max_pages_ceiling: int
+    max_parallel_pages_per_run: int
+    max_browser_contexts_per_run: int
     max_depth: int
     max_depth_ceiling: int
     run_timeout_seconds: int
+    website_run_timeout_seconds: int
+    capture_screenshots: bool
     max_retries_per_operation: int
     retry_base_delay_ms: int
     retry_max_delay_ms: int
@@ -68,6 +73,7 @@ class Settings:
     artifact_retention_days: int
     report_retention_days: int
     metadata_retention_days: int
+    report_affected_url_sample_size: int
 
     @classmethod
     def load(
@@ -108,6 +114,21 @@ class Settings:
                 "PAGE_ANALYSIS_BATCH_SIZE",
                 config.get("page_analysis_batch_size", 20),
             ),
+            max_pages_ceiling=read_int(
+                env,
+                "MAX_PAGES_CEILING",
+                config.get("max_pages_ceiling", config.get("page_analysis_batch_size", 20)),
+            ),
+            max_parallel_pages_per_run=read_int(
+                env,
+                "MAX_PARALLEL_PAGES_PER_RUN",
+                config.get("max_parallel_pages_per_run", 2),
+            ),
+            max_browser_contexts_per_run=read_int(
+                env,
+                "MAX_BROWSER_CONTEXTS_PER_RUN",
+                config.get("max_browser_contexts_per_run", 2),
+            ),
             max_depth=read_int(env, "MAX_DEPTH", config["max_depth"]),
             max_depth_ceiling=read_int(
                 env,
@@ -118,6 +139,16 @@ class Settings:
                 env,
                 "RUN_TIMEOUT_SECONDS",
                 config["run_timeout_seconds"],
+            ),
+            website_run_timeout_seconds=read_int(
+                env,
+                "WEBSITE_RUN_TIMEOUT_SECONDS",
+                config.get("website_run_timeout_seconds", 3600),
+            ),
+            capture_screenshots=read_bool(
+                env,
+                "CAPTURE_SCREENSHOTS",
+                config.get("capture_screenshots", True),
             ),
             max_retries_per_operation=read_int(
                 env,
@@ -262,6 +293,11 @@ class Settings:
                 env,
                 "METADATA_RETENTION_DAYS",
                 config.get("metadata_retention_days", 90),
+            ),
+            report_affected_url_sample_size=read_int(
+                env,
+                "REPORT_AFFECTED_URL_SAMPLE_SIZE",
+                config.get("report_affected_url_sample_size", 5),
             ),
         )
         settings.validate()

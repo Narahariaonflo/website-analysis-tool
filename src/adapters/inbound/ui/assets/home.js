@@ -29,6 +29,7 @@ const narrative = document.getElementById("narrative");
 const census = document.getElementById("census");
 const limitations = document.getElementById("limitations");
 const findingsList = document.getElementById("findings");
+const coverage = document.getElementById("coverage");
 
 function escapeHtml(value) {
   return String(value)
@@ -124,6 +125,42 @@ function renderFindings(items) {
     .join("");
 }
 
+function renderAgentScope(stats) {
+  const site = stats.site || {};
+  const current = stats.current_batch || {};
+  if (!site.agent_tasks_planned && !current.agent_tasks_planned) {
+    return "";
+  }
+  return `<li>Site agents: ${escapeHtml(site.agent_tasks_completed ?? 0)}/${escapeHtml(site.agent_tasks_planned ?? 0)} · Current batch: ${escapeHtml(current.agent_tasks_completed ?? 0)}/${escapeHtml(current.agent_tasks_planned ?? 0)}</li>`;
+}
+
+function renderCoverage(stats) {
+  if (!stats || typeof stats !== "object") {
+    coverage.hidden = true;
+    coverage.innerHTML = "";
+    return;
+  }
+  const batches = Array.isArray(stats.batches)
+    ? stats.batches
+        .map(
+          (item) =>
+            `<li class="batch-line">Batch ${escapeHtml(item.batch_index)}: ${escapeHtml(item.pages_completed)}/${escapeHtml(item.pages_planned)}</li>`,
+        )
+        .join("")
+    : "";
+  coverage.hidden = false;
+  coverage.innerHTML = `<h3>Scan coverage</h3>
+    <ul>
+      <li>Planned pages: ${escapeHtml(stats.pages_planned ?? 0)}</li>
+      <li>Captured/analyzed: ${escapeHtml(stats.pages_captured ?? 0)}</li>
+      <li>Capture failures: ${escapeHtml(stats.pages_failed ?? 0)}</li>
+      <li>Batches: ${escapeHtml(stats.batches_completed ?? 0)}/${escapeHtml(stats.batches_total ?? 0)} (size ${escapeHtml(stats.batch_size ?? 0)})</li>
+      <li>Agent tasks: ${escapeHtml(stats.agent_tasks_completed ?? 0)} completed, ${escapeHtml(stats.agent_tasks_failed ?? 0)} failed, ${escapeHtml(stats.agent_tasks_skipped ?? 0)} skipped of ${escapeHtml(stats.agent_tasks_planned ?? 0)}</li>
+      ${renderAgentScope(stats)}
+    </ul>
+    ${batches ? `<ul>${batches}</ul>` : ""}`;
+}
+
 function renderLimitations(items) {
   if (!items || items.length === 0) {
     limitations.innerHTML = "";
@@ -147,17 +184,30 @@ function renderDownloads(links) {
 }
 
 function renderLocation(item) {
-  const pageUrl = item.page_url || "";
-  const location = item.location || "";
-  const evidence = item.evidence_summary || "";
-  if (!pageUrl && !location && !evidence) {
+  const evidenceRows = Array.isArray(item.evidence) ? item.evidence : [];
+  const samples = Array.isArray(item.affected_url_samples)
+    ? item.affected_url_samples
+    : [];
+  const count = item.affected_url_count || samples.length || (item.page_url ? 1 : 0);
+  const sampleText = samples.length
+    ? samples.map((url) => escapeHtml(url)).join(", ")
+    : escapeHtml(item.page_url || "");
+  const rows = evidenceRows.length
+    ? evidenceRows
+        .map(
+          (row) =>
+            `<li>${escapeHtml(row.page_url || "")} — ${escapeHtml(row.summary || "")}</li>`,
+        )
+        .join("")
+    : `<li>${escapeHtml(item.evidence_summary || "")}</li>`;
+  if (!count && !rows) {
     return "";
   }
-  return `<details class="where">
+  return `<p class="meta">Affected pages: ${escapeHtml(count)}</p>
+    <p class="where-url">${sampleText}${count > samples.length && samples.length ? ` (+${count - samples.length} more)` : ""}</p>
+    <details class="where">
     <summary>Where to change</summary>
-    <p class="where-url">${escapeHtml(pageUrl)}</p>
-    <p class="where-loc">${escapeHtml(location)}</p>
-    <p class="where-ev">${escapeHtml(evidence)}</p>
+    <ul class="where-ev">${rows}</ul>
   </details>`;
 }
 
@@ -165,23 +215,63 @@ function describeProgress(run) {
   const label = STATE_LABELS[run.state] || run.state || "Working";
   const progress = run.progress || {};
   const coverage = run.coverage || {};
+  const discovered = coverage.pages_discovered
+    ? ` · ${coverage.pages_discovered} discovered`
+    : "";
   const pages = progress.pages_planned
     ? ` · ${coverage.pages_scanned || progress.pages_completed || 0}/${progress.pages_planned} pages`
     : "";
+  const batches =
+    progress.batches_total
+      ? ` · batch ${progress.current_batch || 0}/${progress.batches_total} (${progress.batches_completed || 0} done)`
+      : "";
   const tasks = progress.agent_tasks_planned
-    ? ` · ${progress.agent_tasks_completed || 0}/${progress.agent_tasks_planned} agent tasks`
+    ? ` · Overall agents: ${progress.agent_tasks_completed || 0}/${progress.agent_tasks_planned}`
     : "";
-  return `${label}${pages}${tasks}`;
+  const batchTasks = progress.current_batch_agent_tasks_planned
+    ? ` · Current batch: ${progress.current_batch_agent_tasks_completed || 0}/${progress.current_batch_agent_tasks_planned}`
+    : "";
+  const extras = [];
+  if (progress.agent_tasks_failed) {
+    extras.push(`${progress.agent_tasks_failed} failed`);
+  }
+  if (progress.current_batch_agent_tasks_failed) {
+    extras.push(`${progress.current_batch_agent_tasks_failed} batch failed`);
+  }
+  if (progress.agent_tasks_skipped) {
+    extras.push(`${progress.agent_tasks_skipped} skipped`);
+  }
+  const taskOutcome = extras.length ? ` · ${extras.join(" · ")}` : "";
+  const phase =
+    progress.aggregation_phase && progress.aggregation_phase !== "idle"
+      ? ` · ${progress.aggregation_phase}`
+      : "";
+  return `${label}${discovered}${pages}${batches}${tasks}${batchTasks}${taskOutcome}${phase}`;
 }
 
 async function waitForRun(runId) {
-  const pollSeconds = Number(document.body.dataset.pollTimeoutSeconds || 930);
+  const warnAfterMs = Number(document.body.dataset.pollTimeoutSeconds || 930) * 1000;
   const intervalMs = 2000;
-  const maxAttempts = Math.max(1, Math.ceil((pollSeconds * 1000) / intervalMs));
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+  const started = Date.now();
+  let warned = false;
+  while (true) {
     const run = await getJson(`/api/v1/analysis-runs/${encodeURIComponent(runId)}`);
-    outputStatus.textContent = describeProgress(run);
+    let text = describeProgress(run);
+    if (
+      !warned &&
+      Date.now() - started >= warnAfterMs &&
+      run.state !== "COMPLETED" &&
+      run.state !== "PARTIAL" &&
+      run.state !== "FAILED"
+    ) {
+      text += " · still running past the usual wait";
+      warned = true;
+    }
+    outputStatus.textContent = text;
     if (run.report_ready === true) {
+      return run;
+    }
+    if (run.state === "COMPLETED" || run.state === "PARTIAL") {
       return run;
     }
     if (run.state === "FAILED" || run.state === "failed" || run.state === "error") {
@@ -191,7 +281,6 @@ async function waitForRun(runId) {
       setTimeout(resolve, intervalMs);
     });
   }
-  throw new Error("Timed out waiting for analysis to finish.");
 }
 
 function showPreview(preview) {
@@ -201,6 +290,7 @@ function showPreview(preview) {
   reportMeta.textContent = `${preview.state || ""} · ${preview.run_id || ""}`.trim();
   narrative.textContent = preview.narrative || "";
   renderDownloads(preview.links || {});
+  renderCoverage(preview.coverage);
   renderCensus(items);
   renderLimitations(preview.limitations || []);
   renderFindings(items);
@@ -247,6 +337,8 @@ form.addEventListener("submit", async (event) => {
     narrative.textContent = error.message;
     downloads.innerHTML = "";
     census.innerHTML = "";
+    coverage.hidden = true;
+    coverage.innerHTML = "";
     limitations.innerHTML = "";
     findingsList.innerHTML = "";
   } finally {

@@ -9,13 +9,14 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `02_User_Stories.md`, `04_High_Level_Design.md`, `05_Low_Level_Design.md` (Approved) |
 | Downstream | `07_Agent_Architecture.md`, `08_Database_Design.md`, `10_Security.md`, `13_Testing_Strategy.md` |
-| Last updated | 2026-08-06 |
+| Last updated | 2026-09-17 |
+| Binding architecture | `tasks/intended-architecture.md` |
 
 ---
 
 ## 1. Purpose and decisions
 
-This document defines the public HTTP API for submitting an analysis, tracking progress, previewing results, and downloading immutable HTML or Markdown reports.
+This document defines the public HTTP API for submitting an analysis, tracking progress, previewing results, and downloading immutable HTML or Markdown reports. Batch/progress fields, omitted `max_pages` = ceiling, and published report terminal state follow `tasks/intended-architecture.md`. `PAGE_ANALYSIS_BATCH_SIZE` is not the site page cap.
 
 1. MVP uses a versioned JSON API under `/api/v1`.
 2. Scan execution is asynchronous; creation returns `202 Accepted`.
@@ -92,7 +93,7 @@ Cancellation, run listing/deletion, and raw artifacts are not defined for MVP.
 |---|---|---|
 | `target_url` | Yes | Absolute HTTP(S); policy validation occurs before any fetch |
 | `scan_preferences` | No | Omitted properties use approved server config |
-| `max_pages` | No | Positive integer at most `PAGE_ANALYSIS_BATCH_SIZE`. Omitted or null means auto: after discovery, scan `min(eligible pages, PAGE_ANALYSIS_BATCH_SIZE)`. Never default to `1` or to the standard-profile default of `10`. |
+| `max_pages` | No | Positive integer at most `MAX_PAGES_CEILING` (100). Omitted or null means auto: after discovery, scan `min(eligible pages, MAX_PAGES_CEILING)`. Inspection still runs in `PAGE_ANALYSIS_BATCH_SIZE` (20) persisted batches with up to `MAX_PARALLEL_PAGES_PER_RUN` concurrent captures. Never default to `1` or to the standard-profile `MAX_PAGES` of `10`. |
 | `max_depth` | No | Non-negative integer within guardrail |
 | `device_profile` | No | Enumeration value |
 | `enabled_agents` | No | Unique non-empty supported subset |
@@ -111,9 +112,9 @@ Cancellation, run listing/deletion, and raw artifacts are not defined for MVP.
 }
 ```
 
-The response returns effective preferences. When `max_pages` was omitted, `applied_preferences.max_pages` is `PAGE_ANALYSIS_BATCH_SIZE` until planning finishes; `GET` status `progress.pages_planned` is the actual queued count. Acceptance does not imply target approval or scan success.
+The response returns effective preferences. When `max_pages` was omitted, `applied_preferences.max_pages` is `MAX_PAGES_CEILING` until planning finishes; `GET` status `progress.pages_planned` is the actual queued count. Status also reports `current_batch`, `batches_completed`, and `batches_total`. Acceptance does not imply target approval or scan success.
 
-Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTIAL`, `FAILED`) or until `RUN_TIMEOUT_SECONDS + PAGE_NAVIGATION_TIMEOUT_SECONDS` elapses. A shorter client deadline is not a server timeout.
+Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTIAL`, `FAILED`). A shorter client deadline is not a server timeout.
 
 ---
 
@@ -126,16 +127,24 @@ Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTI
   "run_id": "8fd489b8-7232-44fa-a95c-93baf6f265c3",
   "state": "RUNNING",
   "progress": {
-    "pages_planned": 10,
-    "pages_completed": 4,
-    "agent_tasks_planned": 30,
-    "agent_tasks_completed": 11,
-    "findings_count": 7
+    "pages_planned": 100,
+    "pages_completed": 37,
+    "agent_tasks_planned": 800,
+    "agent_tasks_completed": 296,
+    "agent_tasks_failed": 0,
+    "agent_tasks_skipped": 0,
+    "findings_count": 7,
+    "current_batch": 2,
+    "batches_completed": 1,
+    "batches_total": 5,
+    "aggregation_phase": "idle",
+    "current_batch_agent_tasks_planned": 160,
+    "current_batch_agent_tasks_completed": 136
   },
   "coverage": {
-    "pages_discovered": 18,
-    "pages_eligible": 10,
-    "pages_scanned": 4
+    "pages_discovered": 183,
+    "pages_eligible": 168,
+    "pages_scanned": 37
   },
   "limitations": [],
   "agent_failures": [],
@@ -147,6 +156,8 @@ Operator UI clients must poll status until a terminal state (`COMPLETED`, `PARTI
   }
 }
 ```
+
+`progress.current_batch`, `batches_completed`, `batches_total`, and `aggregation_phase` (`idle` / `merging` / `rendering` / `done`) describe batched inspection. `agent_tasks_planned` is the **site-wide** matrix (`pages_planned × enabled agents`). `agent_tasks_completed`, `agent_tasks_failed`, and `agent_tasks_skipped` are cumulative terminals from real agent execution (never `pages_scanned × enabled_agents`) and include completed batches plus the in-flight batch. `current_batch_agent_tasks_planned` / `current_batch_agent_tasks_completed` are the current batch only. Coverage counters are site-wide.
 
 Terminal successful/partial responses add `report`, `html_download`, and `markdown_download` links. For `FAILED`, `failure` contains safe `code` and `message`. Messages must not disclose internal network or policy details.
 
@@ -196,16 +207,21 @@ The implemented JSON preview groups findings by agent. Each item includes:
 | `severity` | Enumeration |
 | `description` | Impact in operator language |
 | `fingerprint` | Dedup key |
-| `page_url` | Affected page |
+| `page_url` | First affected page (compat) |
+| `affected_url_count` | Distinct affected pages |
+| `affected_url_samples` | Representative affected URLs (`REPORT_AFFECTED_URL_SAMPLE_SIZE`) |
 | `location` | Element hint or snippet (selector, landmark). Not a repository path. |
-| `evidence_summary` | Sanitized evidence summary |
+| `evidence` | **All** evidence rows (`kind`, `page_url`, `summary`, optional `artifact_ref`, plus parsed `target_url` / `status_code` / `classification` when present) |
+| `evidence_summary` | First evidence summary (compat; not a substitute for `evidence`) |
+
+`coverage` includes planned/captured/failed pages, batches completed/total, batch size, per-batch `completed/planned`, site-wide and current-batch agent-task counters, limitations, and timeout flags. `pages_scanned < pages_planned` is not by itself a PARTIAL signal.
 
 Rules:
 
-1. Every finding includes sanitized evidence. Location is HTML/DOM guidance for a public site, never a Git file/line.
+1. Every finding includes sanitized evidence. JSON preview must not drop evidence rows. Location is HTML/DOM guidance for a public site, never a Git file/line. Human HTML/Markdown summarize affected URLs (count + sample) with the full list in structured details.
 2. `confidence` is `0.0`–`1.0`; `health_score` is integer `0`–`100`.
 3. Health-score logic is outside this API specification.
-4. `PARTIAL` reports include limitations/errors explaining incomplete coverage.
+4. `PARTIAL` reports include limitations/errors explaining a **material** execution gap (capture failure, incomplete/failed batch, agent failure, or timeout). Informational ceilings (`MAX_PAGES_REACHED`, `MAX_DEPTH_REACHED`) alone do not make the preview `PARTIAL`.
 5. Internal paths and provider-native payloads are never exposed.
 6. Grouped findings are available by HLD agent and category.
 

@@ -10,7 +10,7 @@
 | Owners | Product, Engineering, AI Platform |
 | Last updated | 2026-08-06 |
 | Source | ORCA AI Website Maintenance Agent Research |
-| Binding MVP scope | `04_High_Level_Design.md` v2.0 (Approved); it supersedes conflicting PRD scope |
+| Binding MVP scope | Product/agent catalog: `04_High_Level_Design.md` v2.0 (historical). Runtime/scan shape: `tasks/intended-architecture.md` (binding). |
 
 ---
 

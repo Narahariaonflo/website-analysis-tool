@@ -42,6 +42,43 @@ def test_console_agent_maps_error_events() -> None:
     assert "boom" in result.findings[0].evidence[0].summary
 
 
+class StatusLinkCheck:
+    """Return a configured status for every target."""
+
+    def __init__(self, status_code: int) -> None:
+        self._status_code = status_code
+
+    def check(self, source_url: str, target_url: str) -> LinkCheckResult:
+        return LinkCheckResult(
+            source_url=source_url,
+            target_url=target_url,
+            status_code=self._status_code,
+            redirect_chain=(target_url,),
+            probe_method="GET",
+        )
+
+
+def test_broken_link_agent_does_not_call_403_confirmed_broken() -> None:
+    """403 is blocked, not a confirmed broken link."""
+    result = BrokenLinkAgentService(StatusLinkCheck(403)).execute(
+        AgentTask(
+            run_id="run",
+            tenant_id="tenant",
+            agent_name=AgentKind.BROKEN_LINK,
+            page_target=PageTarget("https://example.com/", 0),
+            scan_preferences=ScanPreferences(1, 0),
+            page_evidence=PageEvidenceRef(
+                page_url="https://example.com/",
+                dom_summary="<html></html>",
+                discovered_links=("https://example.com/cdn",),
+            ),
+        ),
+    )
+    assert len(result.findings) == 1
+    assert result.findings[0].title == "Linked URL blocked"
+    assert result.findings[0].fingerprint.endswith("|blocked")
+
+
 def test_broken_link_agent_can_disable_external_checks() -> None:
     """Disabling external checks should record a coverage limitation warning."""
     preferences = ScanPreferences(

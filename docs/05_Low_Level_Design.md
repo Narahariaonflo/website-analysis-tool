@@ -8,17 +8,17 @@
 | Document type | Low Level Design (LLD) |
 | Version | 0.1 |
 | Status | Approved |
-| Upstream | `02_User_Stories.md` (Approved), `03_System_Architecture.md` (Approved), `04_High_Level_Design.md` (Approved) |
+| Upstream | `02_User_Stories.md` (Approved), `03_System_Architecture.md` (Approved), `04_High_Level_Design.md` (historical), `tasks/intended-architecture.md` (binding) |
 | Downstream | `06_API_Specification.md`, `07_Agent_Architecture.md`, `08_Database_Design.md`, `13_Testing_Strategy.md` |
 | Audience | Software Engineering, AI Engineering, DevOps, QA, Security |
-| Last updated | 2026-08-20 |
+| Last updated | 2026-09-17 |
 | File | `05_Low_Level_Design.md` |
 
 ---
 
 ## 1. Purpose
 
-This document converts the approved HLD into implementable module-level design for the read-only Website Analysis MVP.
+This document converts the approved HLD into implementable module-level design for the read-only Website Analysis MVP. **Binding scan shape, batches, ceilings, timeouts, progress, and report terminal-state** are defined in `tasks/intended-architecture.md`. `PAGE_ANALYSIS_BATCH_SIZE` is the inspection/persistence slice (20), not the site page cap. Omitted `max_pages` is `MAX_PAGES_CEILING` (100).
 
 It covers module boundaries, domain objects, application flows, agent contracts, port abstractions, persistence shape, and failure handling. It does not define concrete HTTP payloads, vendor SDK code, physical DDL, or any Git/PR/deploy behavior.
 
@@ -79,7 +79,7 @@ It covers module boundaries, domain objects, application flows, agent contracts,
 
 ## 5. Run state machine
 
-State progression is `ACCEPTED -> VALIDATING -> PLANNING -> RUNNING -> AGGREGATING -> RENDERING -> COMPLETED|PARTIAL`, with failure exits from `VALIDATING`, `PLANNING`, and `RUNNING`. `PARTIAL` is used whenever usable findings exist but coverage or agent execution is incomplete.
+State progression is `ACCEPTED -> VALIDATING -> PLANNING -> RUNNING -> AGGREGATING -> RENDERING -> COMPLETED|PARTIAL`, with failure exits from `VALIDATING`, `PLANNING`, and `RUNNING`. `COMPLETED` is used when inspection batches completed and there is no material execution gap (capture failures, incomplete/failed batches, agent failures, or timeouts). `pages_scanned < pages_planned` is not by itself PARTIAL. Approved crawl ceilings (`MAX_PAGES_REACHED`, `MAX_DEPTH_REACHED`) and informational tool gaps (`PSI_DISABLED_BY_DEFAULT`, screenshot budget notes) remain report **limitations** and do not by themselves force `PARTIAL`. `PARTIAL` is used when usable findings exist and a material execution gap is present. Published HTML/Markdown record the **terminal** state (`COMPLETED` or `PARTIAL`), never `RENDERING`.
 
 ---
 
@@ -93,16 +93,21 @@ State progression is `ACCEPTED -> VALIDATING -> PLANNING -> RUNNING -> AGGREGATI
 4. Reserve initial budgets with `CostGovernorPort`.
 5. Transition to `PLANNING`; build queue via `CrawlPlannerService`.
 6. Transition to `RUNNING`.
-7. Execute agents; transition to `AGGREGATING` and build the normalized summary.
-8. Transition to `RENDERING`; publish both report artifacts, then enter the applicable terminal state.
+7. Slice planned pages into persisted inspection batches of `PAGE_ANALYSIS_BATCH_SIZE`. Chromium is one process per run; each capture uses a new isolated context+page under `MAX_BROWSER_CONTEXTS_PER_RUN` and up to `MAX_PARALLEL_PAGES_PER_RUN`. Each batch runs the agent matrix and writes a batch artifact. Resume skips `COMPLETED` batches. Capture errors retain the original Playwright exception; the adapter lock/session/context semaphore are per running event loop. Capture retries use the shared `RetryPolicy` (backoff + jitter).
+8. Transition to `AGGREGATING`; merge completed batch findings (duplicates, recurring, site-wide, page-specific) and build the normalized summary.
+9. Transition to `RENDERING`; render HTML/Markdown using the terminal outcome, persist immutable artifacts (`report_ready`), then enter `COMPLETED` or `PARTIAL`. Human reports include a Scan Coverage / Statistics section (planned pages, captured/analyzed, capture failures, batches completed/total, batch size, per-batch `completed/planned`, agent tasks completed/failed/skipped). Affected URLs are summarized (count + sample); the full list and every evidence row remain on the finding and in JSON preview.
 
 ### 6.2 `GetRunStatus`
 
-Return state, progress counters, agent progress, coverage, and terminal reason.
+Return state, progress counters, current batch, batches completed/total, site-wide agent-task totals (`agent_tasks_planned` / `completed` / `failed` / `skipped`), current-batch agent progress, coverage, aggregation phase, and terminal reason. Agent-task completed/failed/skipped increment as each `AgentResult` becomes terminal and persist in `run.summary.agent_task_progress` without waiting for the batch to finish.
 
 ### 6.3 `PublishRunReport`
 
-Load normalized summary, render both formats, store immutable artifacts, and mark `COMPLETED` or `PARTIAL`.
+Load normalized summary, render both formats **as the terminal state** (not `RENDERING`), store immutable artifacts, and mark `COMPLETED` or `PARTIAL`. JSON preview retains every evidence row; only HTML/Markdown/UI summarize affected-URL lists.
+
+### 6.4 `ProcessInspectionBatch`
+
+Process one slice of at most `PAGE_ANALYSIS_BATCH_SIZE` pages: parallel evidence collection, agents under `MAX_AGENT_TASKS_IN_FLIGHT_PER_RUN`, persist batch JSON (findings, per-page results, timings), optional batch Markdown. One page failure does not cancel sibling captures. `RUN_TIMEOUT_SECONDS` applies to this batch only.
 
 ---
 
@@ -110,11 +115,11 @@ Load normalized summary, render both formats, store immutable artifacts, and mar
 
 ### 7.1 `CrawlPlannerService`
 
-Normalizes the base URL, discovers candidate links, applies page/depth rules, filters denied targets and non-document candidates (`CandidateUrlSanitizer`), and returns a stable `PageTarget` queue with coverage metadata. The planner uses breadth-first discovery starting from depth `0` and stops when hard limits are reached. The page budget is `preferences.max_pages`, which is `PAGE_ANALYSIS_BATCH_SIZE` when the client omits `max_pages`. `PlanAnalysisRun` fetches each depth through `DiscoveryBatchProcessor` (bounded `ThreadPoolExecutor`); queue order stays the sequential BFS parent order. Per-URL `discover` exceptions become empty link sets so sibling pages in the same batch are still applied. Malformed or non-document hrefs are omitted from the HTTP frontier and the scan queue. Claim/deserialize of a run uses tolerant ISO timestamps; one unreadable payload fails that run only.
+Normalizes the base URL, discovers candidate links, applies page/depth rules, filters denied targets and non-document candidates (`CandidateUrlSanitizer`), and returns a stable `PageTarget` queue with coverage metadata. The planner uses breadth-first discovery starting from depth `0` and stops when hard limits are reached. The page budget is `preferences.max_pages` (site ceiling): omitted request `max_pages` is `MAX_PAGES_CEILING`. Inspection still runs in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE`. `PlanAnalysisRun` fetches each depth through `DiscoveryBatchProcessor` (bounded `ThreadPoolExecutor`); queue order stays the sequential BFS parent order. Per-URL `discover` exceptions become empty link sets so sibling pages in the same batch are still applied. Malformed or non-document hrefs are omitted from the HTTP frontier and the scan queue. Claim/deserialize of a run uses tolerant ISO timestamps; one unreadable payload fails that run only.
 
 ### 7.2 `AgentExecutionCoordinator`
 
-Builds the per-page/per-agent task matrix, enforces concurrency and limits, retries transient failures, and collects structured `AgentResult` objects.
+Builds the per-page/per-agent task matrix, enforces concurrency and limits, retries transient failures, collects structured `AgentResult` objects, and invokes an optional `on_task_finished` callback on the event loop after each terminal task so live progress can persist without using the worker thread pool.
 
 Rules:
 
@@ -124,9 +129,11 @@ Rules:
 
 ### 7.3 `FindingAggregationService`
 
-Converts raw agent outputs into normalized findings, computes fingerprints, deduplicates equivalent records, assigns severity/confidence/priority, and builds `ScanSummary`.
+Converts raw agent outputs into normalized findings, computes fingerprints, deduplicates equivalent records, assigns severity/confidence/priority, and builds `ScanSummary`. Final site merge classifies each fingerprint as page-specific, recurring (≥2 pages), or site-wide (recurring and ≥50% of scanned pages).
 
-Fingerprint pattern: `category + normalized locator + normalized signal + optional rule id`
+Fingerprint pattern: `category + normalized locator + normalized signal + optional rule id`. Equivalent findings merge by fingerprint; additional evidence is kept when the `(page_url, summary)` pair is new so a second target on the same source page is not dropped. Site merge loads **every** completed batch artifact.
+
+Finding scope after site-wide merge: `page` (one URL), `recurring` (≥2 URLs), `site_wide` (recurring and ≥50% of pages scanned).
 
 ### 7.4 `ReportCompositionService`
 

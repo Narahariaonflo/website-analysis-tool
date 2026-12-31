@@ -104,7 +104,7 @@ def test_us003_crawl_limitations_are_explicit(
     preview = client.get(f"/api/v1/analysis-runs/{run_id}/report")
     assert "MAX_PAGES_REACHED" in status.json()["limitations"]
     assert "MAX_PAGES_REACHED" in preview.json()["limitations"]
-    assert preview.json()["state"] == "PARTIAL"
+    assert preview.json()["state"] == "COMPLETED"
 
 
 def test_us006_to_us009_fixture_agents(

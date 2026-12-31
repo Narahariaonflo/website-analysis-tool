@@ -23,9 +23,14 @@ def write_config(path: Path) -> None:
                 "artifact_directory": "artifacts",
                 "max_pages": 10,
                 "page_analysis_batch_size": 20,
+                "max_pages_ceiling": 100,
+                "max_parallel_pages_per_run": 2,
+                "max_browser_contexts_per_run": 2,
                 "max_depth": 2,
                 "max_depth_ceiling": 4,
                 "run_timeout_seconds": 900,
+                "website_run_timeout_seconds": 3600,
+                "capture_screenshots": True,
                 "max_retries_per_operation": 2,
                 "retry_base_delay_ms": 500,
                 "retry_max_delay_ms": 5000,
@@ -45,10 +50,11 @@ def write_config(path: Path) -> None:
                 "non_document_url_extensions": ["css", "js", "woff2"],
                 "non_document_query_parameters": ["ical"],
                 "secret_mask_patterns": ["(?i)(api[_-]?key\\s*[=:]\\s*)(\\S+)"],
+                "report_affected_url_sample_size": 5,
                 "psi_enabled": False,
                 "performance_thresholds": {"largest_contentful_paint": 2500},
                 "latency_thresholds_ms": {"ttfb": 800},
-                "resource_limits": {"pages": 20, "browser_minutes": 20, "screenshots": 20},
+                "resource_limits": {"pages": 100, "browser_minutes": 20, "screenshots": 100},
                 "log_level": "INFO",
             },
         ),
@@ -89,6 +95,8 @@ def test_default_guardrails_are_loaded(tmp_path: Path) -> None:
 
     assert settings.max_pages == 10
     assert settings.page_analysis_batch_size == 20
+    assert settings.max_pages_ceiling == 100
+    assert settings.max_parallel_pages_per_run == 2
     assert settings.max_depth_ceiling == 4
     assert settings.run_timeout_seconds == 900
     assert settings.max_retries_per_operation == 2
@@ -100,7 +108,7 @@ def test_default_guardrails_are_loaded(tmp_path: Path) -> None:
     [
         ({"MAX_PAGES": "0"}, "MAX_PAGES must be >= 1"),
         ({"PAGE_ANALYSIS_BATCH_SIZE": "0"}, "PAGE_ANALYSIS_BATCH_SIZE must be >= 1"),
-        ({"MAX_PAGES": "30"}, "MAX_PAGES must be <= PAGE_ANALYSIS_BATCH_SIZE"),
+        ({"MAX_PAGES": "101"}, "MAX_PAGES must be <= MAX_PAGES_CEILING"),
         ({"MAX_DISCOVERY_FETCHES_IN_FLIGHT": "0"}, "MAX_DISCOVERY_FETCHES_IN_FLIGHT must be >= 1"),
         ({"MAX_DEPTH": "-1"}, "MAX_DEPTH must be >= 0"),
         ({"MAX_DEPTH_CEILING": "1"}, "MAX_DEPTH_CEILING must be >= MAX_DEPTH"),

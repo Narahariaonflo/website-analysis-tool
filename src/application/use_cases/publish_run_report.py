@@ -7,6 +7,8 @@ from hashlib import sha256
 from typing import Tuple
 from uuid import uuid4
 
+from application.reporting.scan_coverage import build_scan_coverage
+from application.reporting.terminal_outcome import apply_terminal_outcome
 from domain.entities.analysis_run import ReportArtifact
 from domain.exceptions.errors import ValidationError
 from domain.services.reporting import summarize_findings
@@ -27,6 +29,7 @@ class PublishRunReport:
         report_renderer: ReportRendererPort,
         logger: StructuredLoggerPort,
         report_retention_days: int,
+        page_analysis_batch_size: int,
     ) -> None:
         """Store dependencies for report publication."""
         self._repository = repository
@@ -34,6 +37,7 @@ class PublishRunReport:
         self._report_renderer = report_renderer
         self._logger = logger
         self._report_retention_days = report_retention_days
+        self._page_analysis_batch_size = page_analysis_batch_size
 
     def execute(self, tenant_id: str, run_id: str) -> Tuple[str, str]:
         """Create Markdown and HTML report artifacts for an aggregated run."""
@@ -44,9 +48,11 @@ class PublishRunReport:
         if run.state is not RunState.AGGREGATING:
             raise ValidationError("run must be in AGGREGATING state")
 
+        apply_terminal_outcome(run)
         run.summary = {
             **run.summary,
             **summarize_findings(run.findings),
+            "scan_coverage": build_scan_coverage(run, self._page_analysis_batch_size),
         }
         run.transition_to(RunState.RENDERING)
         markdown = self._report_renderer.render_markdown(run)
@@ -77,6 +83,10 @@ class PublishRunReport:
             ),
         )
         run.finalize()
+        expected = str(run.summary.get("report_state") or "")
+        if run.state.value != expected:
+            raise ValidationError("published report_state must match run state")
+        run.summary = {**run.summary, "aggregation_phase": "complete"}
         self._repository.save_run(run)
         self._logger.info(
             "analysis_run.report_published",

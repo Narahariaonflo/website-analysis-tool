@@ -43,7 +43,7 @@ class S3ArtifactStore(ArtifactStorePort):
         return self.read_bytes(relative_path).decode("utf-8")
 
     def save_bytes(self, relative_path: str, content: bytes) -> str:
-        """Persist a private object once and verify its checksum."""
+        """Persist a private object once. SHA-256 is verified on read."""
         key = self._key(relative_path)
         digest = sha256(content).hexdigest()
         client = self._client_factory()
@@ -57,10 +57,6 @@ class S3ArtifactStore(ArtifactStorePort):
             ContentType="application/octet-stream",
             Metadata={"sha256": digest, "immutable": "true"},
         )
-        stored = self.read_bytes(relative_path)
-        if sha256(stored).hexdigest() != digest:
-            self.delete(relative_path)
-            raise ValidationError("artifact checksum mismatch")
         return f"s3://{self._bucket}/{key}"
 
     def read_bytes(self, relative_path: str) -> bytes:

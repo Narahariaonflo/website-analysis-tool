@@ -6,6 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
 
+from application.agents.contracts import AgentResult
 from domain.entities.analysis_run import Finding
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import Severity
@@ -55,9 +56,13 @@ class FindingAggregationService:
                     merged[key] = finding
                 else:
                     existing = merged[key]
-                    known = {item.page_url for item in existing.evidence}
+                    known = {
+                        (item.page_url, item.summary) for item in existing.evidence
+                    }
                     extra = [
-                        item for item in finding.evidence if item.page_url not in known
+                        item
+                        for item in finding.evidence
+                        if (item.page_url, item.summary) not in known
                     ]
                     if extra:
                         merged[key] = Finding(
@@ -91,3 +96,30 @@ class FindingAggregationService:
                 key: tuple(urls_by_fingerprint[key]) for key in urls_by_fingerprint
             },
         )
+
+
+_SITE_WIDE_FRACTION = 0.5
+_RECURRING_MIN = 2
+
+
+def classify_finding_scopes(
+    affected_urls: Dict[str, Tuple[str, ...]],
+    pages_scanned: int,
+) -> Dict[str, Dict[str, object]]:
+    """Label each fingerprint as page, recurring, or site_wide."""
+    scopes: Dict[str, Dict[str, object]] = {}
+    scanned = max(int(pages_scanned), 0)
+    for fingerprint, urls in affected_urls.items():
+        count = len(urls)
+        if count < _RECURRING_MIN:
+            scope = "page"
+        elif scanned > 0 and (count / scanned) >= _SITE_WIDE_FRACTION:
+            scope = "site_wide"
+        else:
+            scope = "recurring"
+        scopes[fingerprint] = {
+            "scope": scope,
+            "occurrence_count": count,
+            "affected_urls": list(urls),
+        }
+    return scopes

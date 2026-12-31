@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from threading import Thread
+from threading import Event, Thread
 from typing import Any, List
 
 from adapters.outbound.network.http_link_check import HttpLinkCheckAdapter
@@ -173,6 +173,43 @@ def test_distinct_targets_are_still_probed() -> None:
         "https://example.com/two",
     ]
     assert cached.snapshot() == (0, 2)
+
+
+def test_in_flight_checks_for_the_same_url_share_one_probe() -> None:
+    """Two concurrent first hits must coalesce onto one inner check."""
+    started = Event()
+    release = Event()
+
+    class BlockingLinkCheck:
+        def check(self, source_url: str, target_url: str) -> LinkCheckResult:
+            started.set()
+            release.wait(timeout=2)
+            return LinkCheckResult(
+                source_url=source_url,
+                target_url=target_url,
+                status_code=200,
+                redirect_chain=(target_url,),
+            )
+
+    cached = CachedLinkCheck(BlockingLinkCheck())
+    results: List[LinkCheckResult] = []
+
+    def _probe(source: str) -> None:
+        results.append(cached.check(source, "https://example.com/nav"))
+
+    first = Thread(target=_probe, args=("https://example.com/a",))
+    second = Thread(target=_probe, args=("https://example.com/b",))
+    first.start()
+    assert started.wait(timeout=2)
+    second.start()
+    release.set()
+    first.join()
+    second.join()
+    assert cached.snapshot() == (1, 1)
+    assert {item.source_url for item in results} == {
+        "https://example.com/a",
+        "https://example.com/b",
+    }
 
 
 def test_host_case_is_normalized_for_cache_keys() -> None:

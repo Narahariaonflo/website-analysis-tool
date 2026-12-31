@@ -9,13 +9,16 @@
 | Scope | Read-only Website Analysis MVP |
 | Upstream | `04_High_Level_Design.md`–`07_Agent_Architecture.md` (Approved) |
 | Downstream | `10_Security.md`, `13_Testing_Strategy.md`, `14_Deployment.md` |
-| Last updated | 2026-08-06 |
+| Last updated | 2026-09-17 |
+| Binding architecture | `tasks/intended-architecture.md` |
 
 ---
 
 ## 1. Purpose and decisions
 
 This document defines persistence boundaries, logical schema, tenant isolation, transactions, immutability, retention, and local/production storage choices.
+
+**Target:** this schema (DOC-08) remains required. **Current implementation:** JSON blob / JSONB `payload` on `analysis_runs` — **not implemented**. Delivery sequence step 7. Do not describe the blob as the approved schema.
 
 Normative decisions:
 

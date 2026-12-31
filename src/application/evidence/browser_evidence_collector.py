@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import asyncio
+from datetime import datetime, timezone
+from typing import Awaitable, Callable, Optional
 from uuid import uuid4
 
+from application.resilience.retry import retry_async_operation
 from application.security.sensitive_data_masker import SensitiveDataMasker
 from domain.exceptions.errors import ValidationError
 from domain.value_objects.enums import DeviceProfile
+from domain.value_objects.operational import RetryPolicy
 from ports.outbound.artifact_store import ArtifactStorePort
 from ports.outbound.browser import BrowserPort
 from ports.outbound.cost_governor import CostGovernorPort
@@ -26,15 +30,19 @@ class BrowserEvidenceCollector:
         cost_governor: CostGovernorPort,
         masker: SensitiveDataMasker,
         logger: StructuredLoggerPort,
-        max_retries: int,
+        retry_policy: RetryPolicy,
+        sleeper: Optional[Callable[[float], Awaitable[None]]] = None,
+        clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
-        """Store injected browser, storage, budget, and masking dependencies."""
+        """Store injected browser, storage, budget, masking, and retry policy."""
         self._browser = browser
         self._artifact_store = artifact_store
         self._cost_governor = cost_governor
         self._masker = masker
         self._logger = logger
-        self._max_retries = max_retries
+        self._retry_policy = retry_policy
+        self._sleeper = sleeper
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     async def collect(
         self,
@@ -43,6 +51,7 @@ class BrowserEvidenceCollector:
         page_url: str,
         device_profile: DeviceProfile,
         capture_screenshot: bool,
+        deadline_at: Optional[datetime] = None,
     ) -> BrowserEvidenceResult:
         """Collect one page of evidence under screenshot budget controls."""
         screenshot_reservation: Optional[str] = None
@@ -63,14 +72,14 @@ class BrowserEvidenceCollector:
                     {"tenant_id": tenant_id, "scan_run_id": run_id},
                 )
 
-        request = BrowserCaptureRequest(
+        raw = await self._capture_with_retries(
             tenant_id=tenant_id,
             run_id=run_id,
             page_url=page_url,
             device_profile=device_profile,
             capture_screenshot=capture_screenshot,
+            deadline_at=deadline_at,
         )
-        raw = await self._capture_with_retries(request)
         masked = self._mask_result(raw)
         persisted = self._persist(tenant_id, run_id, masked)
 
@@ -106,21 +115,54 @@ class BrowserEvidenceCollector:
 
     async def _capture_with_retries(
         self,
-        request: BrowserCaptureRequest,
+        tenant_id: str,
+        run_id: str,
+        page_url: str,
+        device_profile: DeviceProfile,
+        capture_screenshot: bool,
+        deadline_at: Optional[datetime],
     ) -> BrowserEvidenceResult:
-        """Retry only classified retryable browser failures."""
-        attempts = self._max_retries + 1
-        last_error: Optional[OutboundOperationError] = None
-        for _ in range(attempts):
+        """Retry only classified retryable browser failures with jittered backoff."""
+        attempt = {"n": 0}
+
+        async def operation() -> BrowserEvidenceResult:
+            attempt["n"] += 1
+            request = BrowserCaptureRequest(
+                tenant_id=tenant_id,
+                run_id=run_id,
+                page_url=page_url,
+                device_profile=device_profile,
+                capture_screenshot=capture_screenshot,
+                attempt=attempt["n"],
+            )
             try:
                 return await self._browser.capture_page(request)
             except OutboundOperationError as exc:
-                last_error = exc
-                if not exc.retryable:
-                    break
-        raise ValidationError(
-            last_error.code if last_error else "browser capture failed",
-        )
+                self._logger.error(
+                    "browser_evidence.capture_attempt_failed",
+                    {
+                        "tenant_id": tenant_id,
+                        "scan_run_id": run_id,
+                        "page_url": page_url,
+                        "attempt": attempt["n"],
+                        **dict(exc.to_log_context()),
+                    },
+                )
+                raise
+
+        try:
+            return await retry_async_operation(
+                operation,
+                self._retry_policy,
+                sleeper=self._sleeper or asyncio.sleep,
+                deadline_reached=(
+                    None
+                    if deadline_at is None
+                    else (lambda: self._clock() >= deadline_at)
+                ),
+            )
+        except OutboundOperationError as last_error:
+            raise ValidationError(last_error.describe()) from last_error
 
     def _mask_result(self, result: BrowserEvidenceResult) -> BrowserEvidenceResult:
         """Mask DOM and console summaries before persistence."""

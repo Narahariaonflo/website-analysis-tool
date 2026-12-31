@@ -19,9 +19,14 @@ REQUIRED_CONFIG_KEYS = {
     "artifact_directory",
     "max_pages",
     "page_analysis_batch_size",
+    "max_pages_ceiling",
+    "max_parallel_pages_per_run",
+    "max_browser_contexts_per_run",
     "max_depth",
     "max_depth_ceiling",
     "run_timeout_seconds",
+    "website_run_timeout_seconds",
+    "capture_screenshots",
     "max_retries_per_operation",
     "retry_base_delay_ms",
     "retry_max_delay_ms",
@@ -46,6 +51,7 @@ REQUIRED_CONFIG_KEYS = {
     "latency_thresholds_ms",
     "resource_limits",
     "log_level",
+    "report_affected_url_sample_size",
 }
 
 

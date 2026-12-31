@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
+from application.agent_services.cached_link_check import normalize_link_target
+from application.agent_services.link_issue import classify_link_result
 from application.agents.contracts import AgentResult, AgentTask
 from application.agents.finding_factory import make_finding
 from domain.value_objects.enums import AgentTaskStatus, EvidenceKind, Severity
@@ -26,7 +28,7 @@ class BrokenLinkAgentService:
         self._logger = logger
 
     def execute(self, task: AgentTask) -> AgentResult:
-        """Return broken/redirect findings for in-scope links."""
+        """Return classified link findings for in-scope links."""
         started = datetime.now(timezone.utc)
         if task.page_evidence is None:
             raise ValueError("Broken-link agent requires page evidence")
@@ -39,20 +41,23 @@ class BrokenLinkAgentService:
                     warnings.append("EXTERNAL_LINK_VALIDATION_DISABLED")
                     continue
             result = self._link_check.check(task.page_target.url, target)
-            if result.status_code >= 400 or result.status_code == 0:
+            issue = classify_link_result(result)
+            if issue is not None:
                 findings.append(
                     make_finding(
                         category="broken_link",
-                        severity=Severity.HIGH,
-                        title="Broken link detected",
-                        description="A linked URL returned an error status.",
+                        severity=issue.severity,
+                        title=issue.title,
+                        description=issue.description,
                         page_url=task.page_target.url,
                         summary=(
                             f"source={result.source_url} target={result.target_url} "
-                            f"status={result.status_code}"
+                            f"status={result.status_code} class={issue.classification} "
+                            f"method={result.probe_method}"
                         ),
                         kind=EvidenceKind.RESPONSE,
-                        signal=f"status_{result.status_code}",
+                        signal=issue.signal,
+                        locator=normalize_link_target(result.target_url),
                     ),
                 )
             elif len(result.redirect_chain) > 1:
@@ -69,6 +74,7 @@ class BrokenLinkAgentService:
                         ),
                         kind=EvidenceKind.RESPONSE,
                         signal="redirect_chain",
+                        locator=normalize_link_target(result.target_url),
                     ),
                 )
         self._log_cache_stats(task)

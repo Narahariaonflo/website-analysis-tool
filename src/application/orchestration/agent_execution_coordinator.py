@@ -51,6 +51,7 @@ class AgentExecutionCoordinator:
         preferences: ScanPreferences,
         evidence_by_url: Mapping[str, PageEvidenceRef],
         deadline_at: Optional[datetime] = None,
+        on_task_finished: Optional[Callable[[AgentResult], None]] = None,
     ) -> Tuple[AgentResult, ...]:
         """Run the enabled agent matrix and return structured results."""
         tasks = [
@@ -67,19 +68,45 @@ class AgentExecutionCoordinator:
             if agent_name in self._agents
         ]
         semaphore = asyncio.Semaphore(self._max_in_flight)
+        notify_lock = asyncio.Lock()
         loop = asyncio.get_running_loop()
 
         async def _run(task: AgentTask) -> AgentResult:
             async with semaphore:
                 if deadline_at is not None and datetime.now(timezone.utc) >= deadline_at:
-                    return self._skipped(task)
-                return await loop.run_in_executor(
-                    None,
-                    self._execute_task,
-                    task,
-                )
+                    result = self._skipped(task)
+                else:
+                    result = await loop.run_in_executor(
+                        None,
+                        self._execute_task,
+                        task,
+                    )
+                await self._notify_finished(on_task_finished, result, notify_lock)
+                return result
 
         return tuple(await asyncio.gather(*(_run(task) for task in tasks)))
+
+    async def _notify_finished(
+        self,
+        callback: Optional[Callable[[AgentResult], None]],
+        result: AgentResult,
+        notify_lock: asyncio.Lock,
+    ) -> None:
+        """Serialize live progress callbacks on the event loop (not the executor)."""
+        if callback is None:
+            return
+        async with notify_lock:
+            try:
+                callback(result)
+            except Exception:
+                self._logger.error(
+                    "agent_task.progress_persist_failed",
+                    {
+                        "scan_run_id": result.run_id,
+                        "agent_name": result.agent_name.value,
+                        "status": result.status.value,
+                    },
+                )
 
     def _skipped(self, task: AgentTask) -> AgentResult:
         """Return a deadline skip without invoking the agent handler."""

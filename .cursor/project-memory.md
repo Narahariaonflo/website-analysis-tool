@@ -1,4 +1,4 @@
-# ORCA project memory
+﻿# ORCA project memory
 
 Durable context for coding agents. Not a substitute for `docs/`. Do not duplicate `AGENTS.md` rules here.
 
@@ -10,10 +10,12 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 
 - Read-only website health analyst. Findings are deterministic, not LLM-generated. `AssistiveNarrativeService` uses `llm=None` unless a valid `LlmAssistPort` is injected for summaries of already-ranked findings.
 - Not in MVP: Git/PRs/patches/deploys, authenticated targets, a11y/security certification, raw evidence zips.
-- Omitted `max_pages` = auto: `min(eligible, PAGE_ANALYSIS_BATCH_SIZE)` (default 20). Never default omitted to `1` or to standard `MAX_PAGES` (10). UI: empty field, omit JSON key.
-- `max_pages` / `max_depth` are not “two HTTP calls.” Planning HTML-fetches same-origin hrefs up to `MAX_DISCOVERED_URLS` (200), excluding skipped non-document URLs. Playwright loads the asset graph per **planned** page. Broken-link HEAD probes scale with hrefs on scanned HTML pages (`http_probes` 250).
+- Omitted `max_pages` = auto: `min(eligible, MAX_PAGES_CEILING)` (default 100). Inspection runs in persisted batches of `PAGE_ANALYSIS_BATCH_SIZE` (20) with `MAX_PARALLEL_PAGES_PER_RUN` (2) isolated Playwright contexts. Never default omitted to `1` or to standard `MAX_PAGES` (10). UI: empty field, omit JSON key.
+- `RUN_TIMEOUT_SECONDS` (900) is per inspection batch. `WEBSITE_RUN_TIMEOUT_SECONDS` (3600) is the whole site. Operator UI polls until a terminal state.
 
 ## Architecture decisions
+
+- Binding target architecture: `tasks/intended-architecture.md` (Approved 2026-09-17). Original HLD is historical; it must not override this file for decisions explicitly changed there. Future architecture: propose → document → approve → implement. Delivery: lock → docs → gap matrix → report layer → browser/runtime → real tools → DOC-08 → adaptive concurrency later.
 
 - Clean Architecture + DI. Domain free of FastAPI, Playwright, Postgres, S3.
 - `RUNTIME_ENVIRONMENT` `local`/`test`: API processes runs inline; SQLite + filesystem.
@@ -24,13 +26,18 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 - Rejected: treating screenshot budget exhaustion as PARTIAL/FAILED (limitation; COMPLETED when otherwise successful).
 - Rejected: dispatcher processing scans inline on the poll thread.
 
-## Current state (2026-08-22)
+- Step 4 report layer (2026-09-22): `decide_terminal_outcome` owns COMPLETED vs PARTIAL. `pages_scanned < pages_planned` is not PARTIAL. Ceilings/PSI/screenshots informational. Artifacts use `report_state`, never RENDERING.
 
-- Local/Docker MVP path: submit → validate → plan → evidence → eight agents → HTML/Markdown.
+## Current state (2026-12-16)
+
+- Local/Docker MVP path: submit → validate → plan → **20-page persisted batches** (parallel page capture=2) → eight agents per batch → final fingerprint merge → HTML/Markdown.
+- Site ceiling `MAX_PAGES_CEILING=100`. Do not raise one job to 100 pages.
 - Compose: `orca-api` bind-mounts `./src` and `./config`. **Dispatcher does not bind-mount src** — pick up `src/` changes with `docker compose up -d --build dispatcher`.
-- Dispatcher rebuilt ~2026-08-22: heartbeat is lease-column UPDATE only; `save_run` UPDATE does not overwrite `lease_*`. Fixes worker crash `ValidationError: run version conflict` when per-page coverage saves raced the heartbeat thread. Stuck inspect `fa406030-…` is not auto-repaired; submit a new inspect after deploy.
+- **Step 5 complete (2026-12-16): source, tests (294 passed, 3 live skips, 9 acceptance) and Docker runtime verified.** Image `a1311dfcd47e` (pre-fix `b8f90de18b13`). Defect A: adapter state was process-global with loop-flip `_sessions.clear()` => concurrent run threads orphaned each other's Chromium (2 runs => 14 browsers, 6.7 GB, 1023 PIDs). Defect B: after lease reclaim a 2nd worker ran the same `run_id` in the same process; `run_id`-keyed slots were replaced/closed cross-thread => 4 Chromium + 4 drivers orphaned. Final design: `RunSlotRegistry` keyed `(run_id, event loop)` in `playwright_session.py`; each worker closes only its own slot; context cap per worker slot; no stale-slot replacement; `browser_session.abandoned_loop_slot` warning when a loop closes without `close_run` (that Chromium is unreachable cross-loop). Added logs: `scan_worker.heartbeat_ok/exited/rejected/failed`, `scan_worker.finished/failed`, `analysis_run.batch_started/finished/interrupted`. Sequential runs `7ba90902` and `7b364aff` (25 pages, 2 batches): one stable main PID each, peak ~9-10 procs / ~1.5 GB Chromium, 0 Chromium + 0 drivers after each. Unresolved/out of scope: cause of the one-off 14-min first-page stall (unproven, did not recur; use new logs if it returns); duplicate-run prevention and lease semantics unchanged; kill/restart test not run. Pitfalls: `docker stop` the dispatcher if Chromium count climbs (container limit 7.59 GiB); dispatcher reclaims interrupted runs on restart; `max_active_runs_global`=10 in one process, so worst case is ~10 browsers; `close_run` teardown errors are logged via `stop_session`, not raised.- Dispatcher image `ai-website-reliability-engineer-dispatcher:latest` (Dockerfile `COPY src`). Step 5 baked in: `close_browser` only in run `finally`; `retry_async_operation`; per-run context semaphore. Heartbeat is lease-column UPDATE only; `save_run` does not overwrite `lease_*` (fix from 2026-08-22).
+- Live agent-task progress: `run.summary.agent_task_progress`. Site-wide `agent_tasks_planned` = pages × enabled agents. Completed/failed/skipped increment per terminal `AgentResult` (not `pages_scanned × agents`). Current-batch fields are separate; overall counters do not reset at batch boundaries. Persist via `save_run` payload only; heartbeat stays lease-column UPDATE.
 - Agent memory file: `.cursor/project-memory.md`. `.gitignore` ignores `.cursor/*` except this file.
-- Fixture axe / mapping Lighthouse / unused LLM port remain.
+- Fixture axe / mapping Lighthouse / unused LLM / missing robots+sitemap / JSON blob: **gaps**, not architecture complete.
+- Playwright capture: one Chromium per run (not per batch). Isolated context+page per capture; `MAX_BROWSER_CONTEXTS_PER_RUN` semaphore. Local API `asyncio.run` per scan — adapter must not reuse `asyncio.Lock` / semaphore / Chromium from a previous loop. Capture retries use `RetryPolicy` + `retry_async_operation` (not an immediate loop). Concurrency stays 2. Adaptive concurrency not implemented.
 
 ## Completed recently
 
@@ -42,7 +49,7 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 
 ## Known issues / debugging
 
-- **UI timeout vs long scans:** `home.js` waits `report_ready` for 930s (`RUN_TIMEOUT` 900 + nav 30). Dense 50-page scans (travismathew.com, sunburn.in) have taken 28–43 minutes and finished PARTIAL **after** the UI showed `Timed out waiting for analysis to finish.` Sanitizer reduces asset pages; HTML-heavy sites can still exceed 930s.
+- **UI timeout vs long scans:** home.js polls until terminal; 930s is a status-copy threshold (`still running past the usual wait`), not a client abort. `WEBSITE_RUN_TIMEOUT_SECONDS` still stops new batches.
 - **Worker crash (fixed in image 2026-08-22):** per-page `save_run` + heartbeat both incremented `version`. Heartbeat no longer bumps version; progress saves no longer write lease columns. API bind-mount is not enough — rebuild dispatcher.
 - **Asset pages (mitigated):** `.css` / `.woff` / `?ical=1` used to consume `max_pages` and Playwright; now skipped at frontier/plan.
 - Stale `orca-api` name conflicts block Compose. Postgres without `schema_migrations` needs a volume reset, not re-run of `0001`.
@@ -50,11 +57,18 @@ Agent instructions/rules: `AGENTS.md` only. This file: decisions, state, history
 
 ## Still open (do not pretend done)
 
-- Production axe-core, Lighthouse CLI, real `LlmAssistPort`.
-- Kubernetes Job API launcher.
-- M24 cost/release validation.
-- Normalized DOC-08 Postgres schema (runs are still a JSON blob).
-- UI poll vs multi-tens-of-minutes scans (not changed).
+Target architecture (separate approved work items; not complete):
+
+- Lighthouse: fixture/incomplete
+- axe: fixture/incomplete
+- LLM: unwired
+- robots.txt: missing
+- sitemap: missing
+- DOC-08 normalized schema: not implemented (JSON blob)
+
+Also open: Kubernetes Job API launcher; M24 cost/release validation; UI poll vs multi-tens-of-minutes scans.
+
+Going-forward architecture: `tasks/intended-architecture.md` (Approved / binding). Steps 1–5 done. Next: step 6 real tools as separate approved items. Do not start schema/adaptive work in that step.
 
 ## Runtime knobs (ops)
 
