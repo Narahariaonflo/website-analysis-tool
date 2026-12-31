@@ -116,6 +116,7 @@ def test_us006_to_us009_fixture_agents(
     client, _container = build_test_client(tmp_path, monkeypatch)
     cases = {
         "seo_html": "seo",
+        "content_sparse": "content",
         "performance": "performance",
         "links": "broken_link",
         "console": "console",
@@ -132,6 +133,41 @@ def test_us006_to_us009_fixture_agents(
             assert measured, fixture_name
         else:
             assert category in body["findings_by_agent"], fixture_name
+
+
+def test_content_trust_conversion_fixture_heuristics(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    fixture_server: FixtureSiteServer,
+) -> None:
+    """Sparse vs signal-rich fixtures for deterministic content/trust/conversion checks."""
+    client, _container = build_test_client(tmp_path, monkeypatch)
+    sparse = _submit(client, fixture_server.url_for("content_sparse"))
+    sparse_preview = client.get(
+        f"/api/v1/analysis-runs/{sparse.json()['run_id']}/report",
+    ).json()
+    sparse_groups = sparse_preview["findings_by_agent"]
+    assert {"content", "trust", "conversion"}.issubset(sparse_groups.keys())
+    for category in ("content", "trust", "conversion"):
+        for finding in sparse_groups[category]:
+            assert "Heuristic judgement" in finding["description"]
+
+    rich = _submit(client, fixture_server.url_for("content_trust_rich"))
+    rich_preview = client.get(
+        f"/api/v1/analysis-runs/{rich.json()['run_id']}/report",
+    ).json()
+    blocked = {
+        "Unclear or missing value proposition signals",
+        "Missing contact information signals",
+        "Missing or unclear call to action",
+        "Form inputs without labels",
+    }
+    rich_titles = {
+        item["title"]
+        for items in rich_preview["findings_by_agent"].values()
+        for item in items
+    }
+    assert not rich_titles.intersection(blocked)
 
 
 def test_us010_to_us014_report_preview_and_download(

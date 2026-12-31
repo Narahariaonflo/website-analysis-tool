@@ -12,6 +12,7 @@ from application.agent_services.html_agent import HtmlDocumentAgentService
 from application.agent_services.latency_agent import LatencyAgentService
 from application.agent_services.performance_agent import PerformanceAgentService
 from application.agent_services.security_agent import SecurityAgentService
+from application.agent_services.heuristics_agent import HeuristicsAgentService
 from application.agent_services.seo_agent import SeoAgentService
 from application.policy_services.target_policy import TargetPolicyService
 from application.security.sensitive_data_masker import SensitiveDataMasker
@@ -40,6 +41,7 @@ def build_agent_handlers(
     )
     return {
         AgentKind.SEO: SeoAgentService().execute,
+        AgentKind.HEURISTICS: HeuristicsAgentService().execute,
         AgentKind.HTML: HtmlDocumentAgentService(RegexHtmlAnalysisAdapter()).execute,
         AgentKind.CONSOLE: ConsoleAgentService().execute,
         AgentKind.BROKEN_LINK: BrokenLinkAgentService(

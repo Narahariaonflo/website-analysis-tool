@@ -150,6 +150,7 @@ All planned product/engineering docs are written and approved:
 | Agent | Service | Adapter maturity |
 |---|---|---|
 | SEO | `SeoAgentService` + `seo_checks` | Deterministic DOM: title, canonical, meta description, skipped heading levels, Open Graph/Twitter, meta noindex, image alt (SEO, defers to axe `image-alt`), JSON-LD/microdata presence |
+| Heuristics | `HeuristicsAgentService` + `content_trust_conversion_checks` | Deterministic content/trust/conversion observations from DOM + link evidence; categories `content`, `trust`, `conversion`; labeled as heuristic judgements with confidence &lt; 1 |
 | HTML | `HtmlDocumentAgentService` | `RegexHtmlAnalysisAdapter` |
 | Console | `ConsoleAgentService` | Uses captured browser evidence |
 | Broken Link | `BrokenLinkAgentService` | `HttpLinkCheckAdapter` (HEAD then GET when HEAD is non-success; 404/410 confirmed broken only on final response) |

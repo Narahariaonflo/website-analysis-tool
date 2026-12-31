@@ -75,8 +75,11 @@ The Orchestrator is an application service. It may use assistive AI through a po
 | HTML Document | Structure, semantics, forms, language, viewport | HTML snapshot | `HtmlAnalysisPort` |
 | Security | Client-side secret patterns, mixed content, forms, headers | HTML/assets/headers | `SecretScanPort`, `HeaderProbePort` |
 | Accessibility | Basic automated accessibility violations | Rendered page target | `AxePort` |
+| Heuristics | Deterministic content, trust, and conversion observations (not reproduced defects) | Shared page snapshot + link evidence | `PageEvidenceRef` |
 
 Report generation, target policy, crawling, and cost governance are services—not specialised analysis agents.
+
+Heuristic findings use categories `content`, `trust`, and `conversion`, include confidence below 1.0, and state explicitly that absence of a signal is missing evidence—not a factual claim about the business.
 
 ---
 
